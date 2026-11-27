@@ -140,8 +140,6 @@ Flickable {
             Divider {}
             OptionButton { iconPath: Icons.insert; label: qsTr("Insert PDF…"); key: "Ctrl+I"; enabled: bar.hasPages; onClicked: backend.chooseInsert(win.currentPage) }
             OptionButton { iconPath: Icons.trash; label: qsTr("Delete page"); key: "Ctrl+Del"; enabled: bar.hasPages && backend.pageCount > 1; onClicked: backend.deletePage(win.currentPage) }
-            Divider {}
-            OptionButton { iconPath: Icons.thumbnails; label: qsTr("Thumbnails"); key: "B"; active: win.sidebarVisible; onClicked: win.sidebarVisible = !win.sidebarVisible }
         }
 
         // View ------------------------------------------------------------

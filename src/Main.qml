@@ -21,7 +21,6 @@ ApplicationWindow {
     // select, highlight, note, draw, text, sign
     property string tool: "select"
     property bool helpVisible: false
-    property bool sidebarVisible: true
     property bool signaturesVisible: false
     // The rail action whose options show along the top: select, highlight,
     // note, draw, text, sign, pages, view. `tool` is what the pointer does.
@@ -238,7 +237,6 @@ ApplicationWindow {
     Shortcut { sequence: "S"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setTool("sign") }
     Shortcut { sequence: "G"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.signaturesVisible = !win.signaturesVisible }
     Shortcut { sequence: "U"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: updateDialog.open() }
-    Shortcut { sequence: "B"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.sidebarVisible = !win.sidebarVisible }
     Shortcut { sequences: [StandardKey.Find]; context: Qt.ApplicationShortcut; enabled: backend.loaded && !win.modalOpen && !win.dynamicXfa; onActivated: { win.setSection("view"); topBar.focusSearch() } }
     // A bare slash is typed text inside a field, so it only finds when keys are free.
     Shortcut { sequence: "/"; context: Qt.ApplicationShortcut; enabled: win.docKeys && !win.dynamicXfa; onActivated: { win.setSection("view"); topBar.focusSearch() } }
@@ -311,7 +309,8 @@ ApplicationWindow {
                 PageThumbnails {
                     Layout.fillHeight: true
                     Layout.preferredWidth: win.width < 820 ? 120 : 168
-                    visible: backend.loaded && win.sidebarVisible
+                    // Thumbnails are for working on pages, so they show with Pages.
+                    visible: backend.loaded && win.section === "pages"
                 }
 
                 PageView {

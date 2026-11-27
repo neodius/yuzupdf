@@ -77,7 +77,7 @@ and Exit.
 | `N` | Sticky note |
 | `T` | Text box |
 | `D` | Draw |
-| `P` | Pages: rotate, move, insert, delete |
+| `P` | Pages: thumbnails (right-click one for page operations), rotate, move, insert, delete |
 | `F` / `Ctrl+F` / `/` | View: find text (`Enter`, `Shift+Enter` for next and previous) and zoom |
 | `Del` | Delete the selected annotation |
 | `Ctrl+O` | Open a PDF (or drop one on the window) |
@@ -89,7 +89,6 @@ and Exit.
 | `Alt+Up` / `Alt+Down` | Move the page up / down |
 | `Ctrl+I` | Insert a PDF after this page |
 | `Ctrl+Del` | Delete this page |
-| `B` | Show or hide thumbnails (right-click one for page operations) |
 | `U` | Updates |
 | `?` | Show every shortcut |
 | `Q` | Quit (asks first when there are unsaved changes) |

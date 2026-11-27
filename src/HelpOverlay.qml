@@ -34,7 +34,7 @@ Rectangle {
             ["T", qsTr("Text box")],
             ["D", qsTr("Draw")],
             ["Del", qsTr("Delete the selected annotation")],
-            ["P", qsTr("Pages: rotate, move, insert, delete")],
+            ["P", qsTr("Pages: thumbnails, rotate, move, insert, delete")],
             ["F", qsTr("View: find and zoom")] ] },
         { title: qsTr("Pages"), keys: [
             ["J  K", qsTr("Scroll down, up")],
@@ -44,8 +44,7 @@ Rectangle {
             ["R  Shift+R", qsTr("Rotate the page right, left")],
             ["Alt+↑  Alt+↓", qsTr("Move the page up, down")],
             ["Ctrl+I", qsTr("Insert a PDF after this page")],
-            ["Ctrl+Del", qsTr("Delete this page")],
-            ["B", qsTr("Show or hide thumbnails")] ] }
+            ["Ctrl+Del", qsTr("Delete this page")] ] }
     ]
 
     Flickable {
