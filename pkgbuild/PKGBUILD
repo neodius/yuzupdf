@@ -1,0 +1,24 @@
+pkgname=cacsign
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='View, fill, annotate, and CAC/PIV-sign PDFs'
+arch=('x86_64' 'aarch64')
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'poppler-qt6' 'nss' 'qpdf'
+         'opensc' 'pcsclite' 'ccid' 'xdg-desktop-portal')
+makedepends=('gcc' 'make')
+source=()
+sha256sums=()
+
+build() {
+  cd "$startdir/.."
+  ./bin/build
+}
+
+package() {
+  cd "$startdir/.."
+  install -Dm755 build/cacsign "$pkgdir/usr/bin/cacsign"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$startdir/cacsign.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/cacsign.svg"
+  install -Dm644 "$startdir/cacsign.desktop" "$pkgdir/usr/share/applications/cacsign.desktop"
+}

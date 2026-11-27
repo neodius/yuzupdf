@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Cacsign
+GenericName=PDF Signer
+Comment=View, fill, annotate, and sign PDFs with your CAC or PIV card
+Exec=cacsign open %f
+Icon=cacsign
+Terminal=false
+MimeType=application/pdf;
+Categories=Office;Viewer;Utility;
+Keywords=PDF;CAC;PIV;smart card;sign;signature;form;
+StartupWMClass=cacsign

@@ -1,0 +1,426 @@
+// Headless commands, following Hype's src/cli.cpp pattern.
+#include "cli.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTextStream>
+#include <cstdio>
+#include <poppler-qt6.h>
+
+#include "pdfops.h"
+#include "signer.h"
+
+namespace Cli {
+
+namespace {
+
+const QStringList commands{"info", "verify", "fill", "certs", "sign", "pages", "skill", "help", "--help", "-h", "--version"};
+
+struct Args {
+    QStringList positional;
+    QHash<QString, QString> options;
+    QSet<QString> flags;
+    bool json = false;
+
+    bool has(const QString &flag) const { return flags.contains(flag); }
+    QString option(const QString &name) const { return options.value(name); }
+};
+
+// Options that take a value; everything else starting with -- is a flag.
+const QSet<QString> valued{"--field", "--page", "--rect", "--cert", "--reason", "--location", "--delete",
+                           "--rotate", "--move", "--insert"};
+
+Args parse(const QStringList &raw)
+{
+    Args args;
+    for (int i = 0; i < raw.size(); ++i) {
+        const QString a = raw[i];
+        if (a.startsWith("--") && a.contains('=')) {
+            args.options.insert(a.section('=', 0, 0), a.section('=', 1));
+        } else if (valued.contains(a) && i + 1 < raw.size()) {
+            args.options.insert(a, raw[++i]);
+        } else if (a.startsWith("--")) {
+            args.flags.insert(a);
+        } else {
+            args.positional << a;
+        }
+    }
+    args.json = args.has("--json");
+    return args;
+}
+
+QTextStream &out()
+{
+    static QTextStream stream(stdout);
+    return stream;
+}
+
+QTextStream &err()
+{
+    static QTextStream stream(stderr);
+    return stream;
+}
+
+int fail(const Args &args, const QString &message)
+{
+    if (args.json)
+        out() << QJsonDocument(QJsonObject{{"ok", false}, {"error", message}}).toJson(QJsonDocument::Compact) << "\n";
+    err() << "cacsign: " << message << "\n";
+    out().flush();
+    err().flush();
+    return 1;
+}
+
+int succeed(const Args &args, QJsonObject result, const QString &text)
+{
+    if (args.json) {
+        result.insert("ok", true);
+        out() << QJsonDocument(result).toJson(QJsonDocument::Indented);
+    } else if (!text.isEmpty()) {
+        out() << text << (text.endsWith('\n') ? "" : "\n");
+    }
+    out().flush();
+    return 0;
+}
+
+QStringList stdinLines()
+{
+    static QStringList lines;
+    static bool read = false;
+    if (!read) {
+        read = true;
+        QFile in;
+        if (in.open(stdin, QIODevice::ReadOnly))
+            lines = QString::fromUtf8(in.readAll()).split('\n');
+    }
+    return lines;
+}
+
+QString usage()
+{
+    return QStringLiteral(
+        "cacsign — view, fill, annotate, and CAC/PIV-sign PDFs\n"
+        "\n"
+        "  cacsign [open] [FILE.pdf]          open the window\n"
+        "  cacsign info FILE [--json]          pages, version, form fields, signatures\n"
+        "  cacsign verify FILE [--json]        check signatures (offline); exit 1 unless all valid\n"
+        "  cacsign fill IN OUT NAME=VALUE...   fill form fields (checkboxes take yes/no)\n"
+        "  cacsign pages IN OUT --delete 2,5 | --rotate 3:90 | --move 4:1 | --insert other.pdf:2\n"
+        "  cacsign certs [--json]              card reader status and signing certificates\n"
+        "  cacsign sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H | --invisible]\n"
+        "                     [--cert NICKNAME] [--reason TEXT] [--location TEXT]\n"
+        "  cacsign skill install               install the agent skill for these commands\n"
+        "\n"
+        "Pages are 1-based. --rect is in points from the top-left corner of the page.\n"
+        "Add --password-stdin to read an encrypted PDF's password from stdin (after the PIN when signing).\n"
+        "Every command takes --json and exits 0 on success, 1 on failure, with errors on stderr.\n");
+}
+
+QByteArray documentPassword(const Args &args, int line = 0)
+{
+    return args.has("--password-stdin") ? stdinLines().value(line).toUtf8() : QByteArray();
+}
+
+std::unique_ptr<Poppler::Document> open(const Args &args, const QString &path, QString *error, int passwordLine = 0)
+{
+    return PdfOps::load(path, documentPassword(args, passwordLine), error);
+}
+
+int info(const Args &args)
+{
+    if (args.positional.size() < 2)
+        return fail(args, "usage: cacsign info FILE");
+    QString error;
+    auto doc = open(args, args.positional[1], &error);
+    if (!doc)
+        return fail(args, error);
+    const QJsonObject result = PdfOps::info(doc.get(), args.positional[1]);
+    QString text;
+    QTextStream t(&text);
+    t << result["file"].toString() << "\n"
+      << "PDF " << result["version"].toString() << ", " << result["pages"].toInt() << " pages"
+      << (result["encrypted"].toBool() ? ", encrypted" : "") << "\n";
+    if (result["form"].toString() == "xfa")
+        t << "Form: XFA (only Adobe software can fill these; the static view is shown)\n";
+    for (const auto &value : result["fields"].toArray()) {
+        const auto f = value.toObject();
+        t << "  [" << f["kind"].toString() << "] " << f["name"].toString() << " (page " << f["page"].toInt() + 1 << ")";
+        if (f["kind"].toString() == "signature")
+            t << (f["signed"].toBool() ? " signed" : " empty");
+        else if (!f["value"].toString().isEmpty())
+            t << " = " << f["value"].toString();
+        if (f["kind"].toString() == "choice") {
+            QStringList choices;
+            for (const auto &c : f["choices"].toArray())
+                choices << c.toString();
+            t << "  {" << choices.join(" | ") << "}";
+        }
+        t << "\n";
+    }
+    t.flush();
+    return succeed(args, result, text);
+}
+
+int verify(const Args &args)
+{
+    if (args.positional.size() < 2)
+        return fail(args, "usage: cacsign verify FILE");
+    Signer::ensureReady();
+    QString error;
+    auto doc = open(args, args.positional[1], &error);
+    if (!doc)
+        return fail(args, error);
+    QJsonArray signatures;
+    bool allValid = true;
+    QString text;
+    for (const auto &value : PdfOps::signatures(doc.get())) {
+        const auto s = value.toObject();
+        if (!s["signed"].toBool())
+            continue;
+        signatures.append(s);
+        if (s["status"].toString() != "valid")
+            allValid = false;
+        text += QString("%1: %2, signed by %3 at %4, certificate %5%6\n")
+                    .arg(s["name"].toString(), s["status"].toString(), s["signer"].toString(), s["time"].toString(),
+                         s["certificate"].toString(),
+                         s["coversDocument"].toBool() ? "" : ", changed after signing");
+    }
+    if (signatures.isEmpty())
+        text = "No signatures.\n";
+    const QJsonObject result{{"signatures", signatures}, {"valid", allValid && !signatures.isEmpty()}};
+    if (!allValid || signatures.isEmpty()) {
+        if (args.json)
+            out() << QJsonDocument(QJsonObject{{"ok", false}, {"signatures", signatures}, {"valid", false}}).toJson();
+        else
+            out() << text;
+        out().flush();
+        err() << "cacsign: " << (signatures.isEmpty() ? "no signatures" : "not every signature is valid") << "\n";
+        return 1;
+    }
+    return succeed(args, result, text);
+}
+
+int fill(const Args &args)
+{
+    if (args.positional.size() < 4)
+        return fail(args, "usage: cacsign fill IN OUT NAME=VALUE...");
+    QString error;
+    auto doc = open(args, args.positional[1], &error);
+    if (!doc)
+        return fail(args, error);
+    QJsonArray filled;
+    for (const QString &pair : args.positional.mid(3)) {
+        if (!pair.contains('='))
+            return fail(args, QString("%1 isn't NAME=VALUE").arg(pair));
+        const auto result = PdfOps::setFieldValue(doc.get(), pair.section('=', 0, 0), pair.section('=', 1));
+        if (!result.ok)
+            return fail(args, result.error);
+        filled.append(pair.section('=', 0, 0));
+    }
+    QTemporaryDir dir;
+    const QString temp = dir.filePath("filled.pdf");
+    auto saved = PdfOps::saveWithChanges(doc.get(), temp);
+    if (saved.ok)
+        saved = PdfOps::atomicCopy(temp, args.positional[2]);
+    if (!saved.ok)
+        return fail(args, saved.error);
+    return succeed(args, {{"output", QFileInfo(args.positional[2]).absoluteFilePath()}, {"filled", filled}},
+                   QString("Wrote %1").arg(args.positional[2]));
+}
+
+int pages(const Args &args)
+{
+    if (args.positional.size() < 3)
+        return fail(args, "usage: cacsign pages IN OUT --delete 2,5 | --rotate 3:90 | --move 4:1 | --insert FILE:AFTER");
+    const QString in = args.positional[1], target = args.positional[2];
+    const QByteArray password = documentPassword(args);
+    QTemporaryDir dir;
+    const QString temp = dir.filePath("pages.pdf");
+    PdfOps::Result result = PdfOps::Result::failure("Give one of --delete, --rotate, --move, or --insert.");
+    if (args.options.contains("--delete")) {
+        QList<int> list;
+        for (const QString &p : args.option("--delete").split(',', Qt::SkipEmptyParts))
+            list << p.toInt() - 1;
+        result = PdfOps::deletePages(in, temp, list, password);
+    } else if (args.options.contains("--rotate")) {
+        const QStringList parts = args.option("--rotate").split(':');
+        result = PdfOps::rotatePage(in, temp, parts.value(0).toInt() - 1, parts.value(1, "90").toInt(), password);
+    } else if (args.options.contains("--move")) {
+        const QStringList parts = args.option("--move").split(':');
+        result = PdfOps::movePage(in, temp, parts.value(0).toInt() - 1, parts.value(1).toInt() - 1, password);
+    } else if (args.options.contains("--insert")) {
+        const QString spec = args.option("--insert");
+        const int colon = spec.lastIndexOf(':');
+        const QString file = colon > 0 ? spec.left(colon) : spec;
+        const int after = colon > 0 ? spec.mid(colon + 1).toInt() : 1 << 30;
+        result = PdfOps::insertPdf(in, temp, file, after - 1, password);
+    }
+    if (result.ok)
+        result = PdfOps::atomicCopy(temp, target);
+    if (!result.ok)
+        return fail(args, result.error);
+    return succeed(args, {{"output", QFileInfo(target).absoluteFilePath()}}, QString("Wrote %1").arg(target));
+}
+
+QString cardText(const Signer::CardStatus &status)
+{
+    if (status.state == "no-tool")
+        return "OpenSC isn't installed (omarchy-pkg-add opensc ccid pcsclite).";
+    if (status.state == "no-service")
+        return "The smart card service isn't running (sudo systemctl enable --now pcscd.socket).";
+    if (status.state == "no-reader")
+        return "No smart card reader is connected.";
+    if (status.state == "no-card")
+        return QString("Insert your card into %1.").arg(status.reader);
+    return QString("Card present in %1.").arg(status.reader);
+}
+
+int certs(const Args &args)
+{
+    const auto status = Signer::cardStatus();
+    const auto ready = Signer::ensureReady();
+    if (!ready.ok)
+        return fail(args, ready.error);
+    const auto list = Signer::certificates();
+    const int preferred = Signer::preferredCertificate(list);
+    QJsonArray array;
+    QString text = cardText(status) + "\n";
+    for (int i = 0; i < list.size(); ++i) {
+        const auto &c = list[i];
+        array.append(QJsonObject{{"nickname", c.nickname}, {"commonName", c.commonName}, {"purpose", c.purpose},
+                                 {"issuer", c.issuer}, {"email", c.email},
+                                 {"validTo", c.validTo.toString(Qt::ISODate)}, {"expired", c.expired()},
+                                 {"signing", c.signing}, {"onCard", c.onCard}, {"preferred", i == preferred}});
+        text += QString("%1 %2\n    %3, issued by %4, valid until %5%6\n")
+                    .arg(i == preferred ? "*" : " ", c.nickname, c.commonName, c.issuer,
+                         c.validTo.date().toString(Qt::ISODate), c.expired() ? " (EXPIRED)" : "");
+    }
+    if (list.isEmpty())
+        text += "No signing certificates found.\n";
+    return succeed(args, {{"card", QJsonObject{{"state", status.state}, {"reader", status.reader}}},
+                          {"certificates", array}},
+                   text);
+}
+
+int sign(const Args &args)
+{
+    if (args.positional.size() < 3)
+        return fail(args, "usage: cacsign sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H | --invisible]");
+    if (!args.has("--pin-stdin"))
+        return fail(args, "the PIN is read from stdin only; pass --pin-stdin");
+    const auto ready = Signer::ensureReady();
+    if (!ready.ok)
+        return fail(args, ready.error);
+
+    const auto list = Signer::certificates();
+    if (list.isEmpty()) {
+        const auto status = Signer::cardStatus();
+        return fail(args, status.state == "ready" ? QString("No signing certificate was found on the card.")
+                                                  : cardText(status));
+    }
+    int chosen = Signer::preferredCertificate(list);
+    if (args.options.contains("--cert")) {
+        chosen = -1;
+        for (int i = 0; i < list.size(); ++i)
+            if (list[i].nickname == args.option("--cert"))
+                chosen = i;
+        if (chosen < 0)
+            return fail(args, QString("No certificate named %1; see cacsign certs.").arg(args.option("--cert")));
+    }
+
+    Signer::Request request;
+    request.input = args.positional[1];
+    request.pin = stdinLines().value(0);
+    request.documentPassword = documentPassword(args, 1);
+    request.nickname = list[chosen].nickname;
+    request.reason = args.option("--reason");
+    request.location = args.option("--location");
+    request.field = args.option("--field");
+
+    QString error;
+    auto doc = PdfOps::load(request.input, request.documentPassword, &error);
+    if (!doc)
+        return fail(args, error);
+
+    if (request.field.isEmpty()) {
+        request.page = args.option("--page").isEmpty() ? 0 : args.option("--page").toInt() - 1;
+        if (request.page < 0 || request.page >= doc->numPages())
+            return fail(args, QString("There is no page %1.").arg(request.page + 1));
+        if (!args.has("--invisible")) {
+            const QSizeF size = doc->page(request.page)->pageSizeF();
+            QList<double> r;
+            for (const QString &n : args.option("--rect").split(',', Qt::SkipEmptyParts))
+                r << n.toDouble();
+            if (r.size() != 4)
+                r = {size.width() - 252, size.height() - 108, 216, 72}; // bottom right, 3in x 1in
+            request.rect = QRectF(r[0] / size.width(), r[1] / size.height(), r[2] / size.width(), r[3] / size.height());
+        }
+    }
+    doc.reset();
+    Signer::stamp(request, list[chosen]);
+
+    QTemporaryDir dir;
+    request.output = dir.filePath("signed.pdf");
+    auto result = Signer::sign(request);
+    if (result.ok)
+        result = PdfOps::atomicCopy(request.output, args.positional[2]);
+    if (!result.ok)
+        return fail(args, result.error);
+    return succeed(args, {{"output", QFileInfo(args.positional[2]).absoluteFilePath()},
+                          {"certificate", request.nickname}},
+                   QString("Signed as %1; wrote %2").arg(list[chosen].commonName, args.positional[2]));
+}
+
+int skill(const Args &args)
+{
+    if (args.positional.value(1) != "install")
+        return fail(args, "usage: cacsign skill install");
+    QFile source(":/skill/SKILL.md");
+    if (!source.open(QIODevice::ReadOnly))
+        return fail(args, "the bundled skill is missing");
+    const QString dir = QDir::homePath() + "/.claude/skills/cacsign";
+    QDir().mkpath(dir);
+    QSaveFile target(dir + "/SKILL.md");
+    if (!target.open(QIODevice::WriteOnly) || target.write(source.readAll()) < 0 || !target.commit())
+        return fail(args, "could not write " + dir + "/SKILL.md");
+    return succeed(args, {{"path", dir + "/SKILL.md"}}, "Installed " + dir + "/SKILL.md");
+}
+
+} // namespace
+
+bool isCommand(const QStringList &args)
+{
+    return !args.isEmpty() && commands.contains(args.first());
+}
+
+int run(const QStringList &raw)
+{
+    const Args args = parse(raw);
+    const QString command = raw.first();
+    if (command == "--version") {
+        out() << "cacsign " << QCoreApplication::applicationVersion() << "\n";
+        return 0;
+    }
+    if (command == "help" || command == "--help" || command == "-h") {
+        out() << usage();
+        return 0;
+    }
+    if (command == "info") return info(args);
+    if (command == "verify") return verify(args);
+    if (command == "fill") return fill(args);
+    if (command == "pages") return pages(args);
+    if (command == "certs") return certs(args);
+    if (command == "sign") return sign(args);
+    if (command == "skill") return skill(args);
+    return fail(args, "unknown command " + command);
+}
+
+} // namespace Cli

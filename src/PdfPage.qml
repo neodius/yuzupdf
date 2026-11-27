@@ -1,0 +1,237 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Window
+
+// One page: the rendered image, with the form fields, annotations, search
+// hits, and the active tool layered on top. Coordinates going to the backend
+// are normalized to the page, (0,0) at its top left.
+Item {
+    id: root
+    property int pageIndex
+    property real pageWidth
+    readonly property size points: backend.generation >= 0 ? backend.pageSize(pageIndex) : Qt.size(612, 792)
+    readonly property real pageHeight: pageWidth * points.height / Math.max(1, points.width)
+    readonly property real scale: pageWidth / Math.max(1, points.width) // pixels per point
+    readonly property var fieldList: backend.generation >= 0 && visible ? backend.fields(pageIndex) : []
+    readonly property var annotationList: backend.generation >= 0 && visible ? backend.annotations(pageIndex) : []
+
+    height: pageHeight
+
+    function norm(x, y) { return Qt.point(Math.max(0, Math.min(1, x / pageWidth)), Math.max(0, Math.min(1, y / pageHeight))) }
+    function normRect(r) { return Qt.rect(r.x / pageWidth, r.y / pageHeight, r.width / pageWidth, r.height / pageHeight) }
+
+    // A new signature: dragged box, or 3 x 1 inch centered on the point.
+    function placeStamp(x, y, w, h) {
+        const sw = w || 216 * scale, sh = h || 72 * scale
+        const r = Qt.rect(Math.max(0, Math.min(pageWidth - sw, x - (w ? 0 : sw / 2))),
+                          Math.max(0, Math.min(pageHeight - sh, y - (h ? 0 : sh / 2))), sw, sh)
+        signDialog.openFor({ page: pageIndex, rect: normRect(r) })
+    }
+
+    Item {
+        id: paper
+        width: root.pageWidth
+        height: root.pageHeight
+        anchors.horizontalCenter: parent.horizontalCenter
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -1
+            color: "white"
+            border.color: "#2c2c32"
+        }
+
+        Image {
+            anchors.fill: parent
+            asynchronous: true
+            cache: false
+            retainWhileLoading: true
+            fillMode: Image.Stretch
+            source: backend.loaded ? "image://page/%1/%2/%3".arg(backend.generation).arg(root.pageIndex)
+                                     .arg(Math.round(root.pageWidth * Screen.devicePixelRatio)) : ""
+        }
+
+        // Clicking empty paper clears the selection.
+        MouseArea {
+            anchors.fill: parent
+            enabled: win.tool === "select"
+            onClicked: win.selected = null
+        }
+
+        // Search hits.
+        Repeater {
+            model: win.searchHits
+            delegate: Rectangle {
+                required property var modelData
+                required property int index
+                visible: modelData.page === root.pageIndex
+                x: modelData.rect.x * root.pageWidth - 1
+                y: modelData.rect.y * root.pageHeight - 1
+                width: modelData.rect.w * root.pageWidth + 2
+                height: modelData.rect.h * root.pageHeight + 2
+                color: index === win.searchIndex ? Qt.alpha(theme.accent, 0.55) : Qt.alpha(theme.accent, 0.25)
+                radius: Math.min(2, theme.radius)
+            }
+        }
+
+        // Annotations, for selecting and deleting in the select tool.
+        Repeater {
+            model: root.annotationList
+            delegate: Item {
+                required property var modelData
+                readonly property bool isSelected: win.selected !== null && win.selected.page === root.pageIndex
+                                                   && win.selected.index === modelData.index
+                x: modelData.rect.x * root.pageWidth - 2
+                y: modelData.rect.y * root.pageHeight - 2
+                width: Math.max(8, modelData.rect.w * root.pageWidth + 4)
+                height: Math.max(8, modelData.rect.h * root.pageHeight + 4)
+                Rectangle {
+                    anchors.fill: parent
+                    color: "transparent"
+                    radius: Math.min(4, theme.radius)
+                    border.width: 2
+                    border.color: theme.accent
+                    visible: parent.isSelected || (hover.hovered && win.tool === "select")
+                    opacity: parent.isSelected ? 1 : 0.5
+                }
+                HoverHandler { id: hover; enabled: win.tool === "select" }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: win.tool === "select"
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: win.selected = { page: root.pageIndex, index: modelData.index }
+                    onDoubleClicked: if (modelData.type === "text" && modelData.contents.length > 0)
+                                         win.toast(modelData.contents, false)
+                }
+                ToolTip.visible: hover.hovered && modelData.contents.length > 0
+                ToolTip.delay: 300
+                ToolTip.text: (modelData.author ? modelData.author + ": " : "") + modelData.contents
+            }
+        }
+
+        // Form fields.
+        Repeater {
+            model: root.fieldList
+            delegate: FormField {
+                required property var modelData
+                field: modelData
+                pageWidth: root.pageWidth
+                pageHeight: root.pageHeight
+                pixelsPerPoint: root.scale
+            }
+        }
+
+        // The active tool.
+        MouseArea {
+            id: toolArea
+            anchors.fill: parent
+            enabled: win.tool !== "select"
+            hoverEnabled: win.tool === "sign"
+            preventStealing: true
+            cursorShape: win.tool === "note" ? Qt.PointingHandCursor : Qt.CrossCursor
+            property point start
+            property bool dragging: false
+            property var stroke: []
+
+            onPressed: function (mouse) {
+                start = Qt.point(mouse.x, mouse.y)
+                dragging = true
+                if (win.tool === "draw") {
+                    stroke = [Qt.point(mouse.x, mouse.y)]
+                    ink.update()
+                }
+            }
+            onPositionChanged: function (mouse) {
+                if (!dragging) return
+                if (win.tool === "draw") {
+                    stroke.push(Qt.point(mouse.x, mouse.y))
+                    ink.update()
+                } else {
+                    band.x = Math.min(start.x, mouse.x)
+                    band.y = Math.min(start.y, mouse.y)
+                    band.width = Math.abs(mouse.x - start.x)
+                    band.height = Math.abs(mouse.y - start.y)
+                }
+            }
+            onReleased: function (mouse) {
+                dragging = false
+                const r = Qt.rect(Math.min(start.x, mouse.x), Math.min(start.y, mouse.y),
+                                  Math.abs(mouse.x - start.x), Math.abs(mouse.y - start.y))
+                band.width = 0
+                band.height = 0
+                const dragged = r.width > 8 && r.height > 6
+                const page = root.pageIndex
+                if (win.tool === "highlight") {
+                    // A click highlights the word under it.
+                    const hit = dragged ? r : Qt.rect(mouse.x - 2, mouse.y - 2, 4, 4)
+                    Qt.callLater(backend.addHighlight, page, root.normRect(hit))
+                } else if (win.tool === "note") {
+                    const at = root.norm(mouse.x, mouse.y)
+                    textDialog.ask(qsTr("Add note"), "", true, function (text) { backend.addNote(page, at, text) })
+                } else if (win.tool === "text") {
+                    const box = dragged ? r : Qt.rect(mouse.x, mouse.y - 10 * root.scale, 220 * root.scale, 22 * root.scale)
+                    const normalized = root.normRect(box)
+                    textDialog.ask(qsTr("Add text"), "", true, function (text) { backend.addFreeText(page, normalized, text) })
+                } else if (win.tool === "draw") {
+                    const points = stroke.map(p => root.norm(p.x, p.y))
+                    stroke = []
+                    ink.update()
+                    if (points.length > 1) Qt.callLater(backend.addInk, page, [points])
+                } else if (win.tool === "sign") {
+                    if (r.width > 60 && r.height > 24) root.placeStamp(r.x, r.y, r.width, r.height)
+                    else root.placeStamp(mouse.x, mouse.y)
+                }
+            }
+        }
+
+        // Rubber band for the box tools.
+        Rectangle {
+            id: band
+            visible: toolArea.dragging && win.tool !== "draw" && width > 0
+            color: win.tool === "highlight" ? Qt.alpha("#FFE45C", 0.35) : Qt.alpha(theme.accent, 0.12)
+            border.color: theme.accent
+            border.width: 1
+        }
+
+        // The stroke being drawn.
+        Canvas {
+            id: ink
+            anchors.fill: parent
+            visible: win.tool === "draw"
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                const s = toolArea.stroke
+                if (s.length < 2) return
+                ctx.strokeStyle = "#1F4FD8"
+                ctx.lineWidth = Math.max(1.5, 2 * root.scale)
+                ctx.lineCap = "round"
+                ctx.lineJoin = "round"
+                ctx.beginPath()
+                ctx.moveTo(s[0].x, s[0].y)
+                for (let i = 1; i < s.length; ++i) ctx.lineTo(s[i].x, s[i].y)
+                ctx.stroke()
+            }
+        }
+
+        // Where a signature will land, under the pointer.
+        Rectangle {
+            visible: win.tool === "sign" && toolArea.containsMouse && !toolArea.dragging
+            width: 216 * root.scale
+            height: 72 * root.scale
+            x: Math.max(0, Math.min(root.pageWidth - width, toolArea.mouseX - width / 2))
+            y: Math.max(0, Math.min(root.pageHeight - height, toolArea.mouseY - height / 2))
+            color: Qt.alpha(theme.accent, 0.12)
+            border.color: theme.accent
+            border.width: 1
+            radius: Math.min(4, theme.radius)
+            Label {
+                anchors.centerIn: parent
+                text: qsTr("Signature")
+                color: Qt.darker(theme.accent, 1.6)
+                font.pixelSize: Math.max(10, 13 * root.scale)
+            }
+        }
+    }
+}

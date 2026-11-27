@@ -1,0 +1,78 @@
+#pragma once
+
+// Everything cacsign does to a PDF, without a window: loading, saving edits,
+// page operations through qpdf, and reading forms and signatures. The GUI, the
+// command line, and the tests all go through here.
+
+#include <QByteArray>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QList>
+#include <QPointF>
+#include <QRectF>
+#include <QString>
+#include <QVector>
+#include <memory>
+
+namespace Poppler {
+class Document;
+class FormField;
+}
+
+namespace PdfOps {
+
+struct Result {
+    bool ok = true;
+    QString error;
+    QString code; // machine-readable reason, e.g. "bad-pin"
+    static Result failure(const QString &message, const QString &code = {}) { return {false, message, code}; }
+};
+
+// Loads a PDF. A locked (encrypted) file is unlocked with the password when
+// one is given; otherwise *needsPassword is set and nullptr returned.
+std::unique_ptr<Poppler::Document> load(const QString &path, const QByteArray &password, QString *error,
+                                         bool *needsPassword = nullptr);
+
+// Writes the document, with in-memory edits (form values, annotations), to out.
+Result saveWithChanges(Poppler::Document *doc, const QString &out);
+
+// Copies a finished file to its destination atomically: written beside the
+// target, flushed, then renamed over it, so a crash never leaves half a PDF.
+Result atomicCopy(const QString &from, const QString &to);
+
+// Page operations go through qpdf, which keeps form fields, outlines, and
+// encryption intact. Pages are zero-based.
+Result deletePages(const QString &in, const QString &out, const QList<int> &pages, const QByteArray &password);
+Result rotatePage(const QString &in, const QString &out, int page, int degrees, const QByteArray &password);
+Result movePage(const QString &in, const QString &out, int from, int to, const QByteArray &password);
+Result insertPdf(const QString &in, const QString &out, const QString &other, int afterPage,
+                 const QByteArray &password);
+
+// Form fields. Kinds: text, check, radio, push, choice, signature.
+QJsonArray fields(Poppler::Document *doc, int page = -1);
+Result setFieldValue(Poppler::Document *doc, const QString &name, const QString &value);
+Poppler::FormField *findField(Poppler::Document *doc, int page, int id,
+                              std::vector<std::unique_ptr<Poppler::FormField>> &holder);
+
+// Annotations. Rects and points are normalized to the page, (0,0) top left.
+QJsonArray annotations(Poppler::Document *doc, int page);
+Result addHighlight(Poppler::Document *doc, int page, const QRectF &rect, const QString &color);
+Result addNote(Poppler::Document *doc, int page, const QPointF &at, const QString &text, const QString &color);
+Result addFreeText(Poppler::Document *doc, int page, const QRectF &rect, const QString &text, const QString &color);
+Result addInk(Poppler::Document *doc, int page, const QList<QVector<QPointF>> &paths, const QString &color);
+Result removeAnnotation(Poppler::Document *doc, int page, int index);
+
+// Signatures, validated offline (no OCSP or AIA fetching), so checking a file
+// never phones home.
+QJsonArray signatures(Poppler::Document *doc);
+bool hasSignedSignatures(Poppler::Document *doc);
+
+// A summary for `cacsign info`.
+QJsonObject info(Poppler::Document *doc, const QString &path);
+
+// Text search across the document; rects normalized per page.
+QJsonArray search(Poppler::Document *doc, const QString &text);
+
+QString qpdfPath();
+
+} // namespace PdfOps

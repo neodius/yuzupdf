@@ -1,0 +1,70 @@
+#pragma once
+
+// CAC/PIV signing. Poppler signs through NSS, and NSS reaches the card through
+// OpenSC's PKCS#11 module. cacsign keeps its own NSS database (in
+// ~/.local/share/cacsign/nssdb) with OpenSC and the system trust store
+// registered, so it never touches Firefox's or Chromium's.
+
+#include <QDateTime>
+#include <QList>
+#include <QRectF>
+#include <QString>
+
+#include "pdfops.h"
+
+namespace Signer {
+
+struct Certificate {
+    QString nickname;    // NSS nickname, "TOKEN LABEL:Certificate label"
+    QString commonName;  // DOE.JOHN.Q.1234567890
+    QString purpose;     // "Certificate for Digital Signature"
+    QString issuer;      // DOD ID CA-70
+    QString email;
+    QDateTime validFrom, validTo;
+    bool signing = false;  // has the digitalSignature or nonRepudiation key usage
+    bool onCard = false;
+    bool expired() const { return validTo.isValid() && validTo < QDateTime::currentDateTime(); }
+};
+
+struct CardStatus {
+    // no-tool, no-service, no-reader, no-card, ready, error
+    QString state;
+    QString reader;
+    QString label;
+    QString detail;
+};
+
+struct Request {
+    QString input, output;
+    QByteArray documentPassword;
+    QString nickname;
+    QString pin;
+    QString reason, location;
+    // Sign an existing empty signature field by its full name, or add a new
+    // visible one on page (zero-based) at rect (normalized, top left origin).
+    QString field;
+    int page = 0;
+    QRectF rect;
+    // The stamp: a large name on the left and details on the right, as
+    // Acrobat draws CAC signatures. Empty rect means invisible.
+    QString leftText, text;
+};
+
+QString databaseDir();
+PdfOps::Result ensureReady();
+QString openscModule();
+CardStatus cardStatus();
+QList<Certificate> certificates();
+
+// Picks the certificate a CAC means for signing documents: the "Digital
+// Signature" one, not PIV Authentication or Encryption.
+int preferredCertificate(const QList<Certificate> &certificates);
+
+PdfOps::Result sign(const Request &request);
+
+// Fills request.leftText and request.text the way Acrobat stamps a CAC
+// signature: the signer's name large on the left, and "Digitally signed by
+// NAME / Date: ..." with the reason and location on the right.
+void stamp(Request &request, const Certificate &certificate);
+
+} // namespace Signer

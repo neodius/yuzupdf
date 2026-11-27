@@ -1,0 +1,20 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="AppDialog.qml">AppDialog.qml</file>
+        <file alias="AppMenu.qml">AppMenu.qml</file>
+        <file alias="EmptyState.qml">EmptyState.qml</file>
+        <file alias="FormField.qml">FormField.qml</file>
+        <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="PageThumbnails.qml">PageThumbnails.qml</file>
+        <file alias="PageView.qml">PageView.qml</file>
+        <file alias="PdfPage.qml">PdfPage.qml</file>
+        <file alias="SignDialog.qml">SignDialog.qml</file>
+        <file alias="SignaturesPanel.qml">SignaturesPanel.qml</file>
+        <file alias="TextEntryDialog.qml">TextEntryDialog.qml</file>
+        <file alias="Toaster.qml">Toaster.qml</file>
+        <file alias="TopBar.qml">TopBar.qml</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="skill/SKILL.md">skill/SKILL.md</file>
+    </qresource>
+</RCC>
