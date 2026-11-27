@@ -234,7 +234,7 @@ PdfOps::Result syncStatic(const QString &in, const QString &out, const QByteArra
     Ref datasetsRef, templateRef;
     QByteArray datasetsXml, templateXml;
     if (!packet(doc.get(), "datasets", &datasetsRef, &datasetsXml))
-        return PdfOps::Result::failure(QObject::tr("This XFA form keeps its data in a way cacsign can't update yet."));
+        return PdfOps::Result::failure(QObject::tr("This XFA form keeps its data in a way YuzuPDF can't update yet."));
     packet(doc.get(), "template", &templateRef, &templateXml);
 
     QDomDocument data;

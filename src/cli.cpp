@@ -74,7 +74,7 @@ int fail(const Args &args, const QString &message)
 {
     if (args.json)
         out() << QJsonDocument(QJsonObject{{"ok", false}, {"error", message}}).toJson(QJsonDocument::Compact) << "\n";
-    err() << "cacsign: " << message << "\n";
+    err() << "yuzupdf: " << message << "\n";
     out().flush();
     err().flush();
     return 1;
@@ -108,17 +108,17 @@ QStringList stdinLines()
 QString usage()
 {
     return QStringLiteral(
-        "cacsign — view, fill, annotate, and CAC/PIV-sign PDFs\n"
+        "yuzupdf — view, fill, annotate, and CAC/PIV-sign PDFs\n"
         "\n"
-        "  cacsign [open] [FILE.pdf]          open the window\n"
-        "  cacsign info FILE [--json]          pages, version, form fields, signatures\n"
-        "  cacsign verify FILE [--json]        check signatures (offline); exit 1 unless all valid\n"
-        "  cacsign fill IN OUT NAME=VALUE...   fill form fields (checkboxes take yes/no)\n"
-        "  cacsign pages IN OUT --delete 2,5 | --rotate 3:90 | --move 4:1 | --insert other.pdf:2\n"
-        "  cacsign certs [--json]              card reader status and signing certificates\n"
-        "  cacsign sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H | --invisible]\n"
+        "  yuzupdf [open] [FILE.pdf]          open the window\n"
+        "  yuzupdf info FILE [--json]          pages, version, form fields, signatures\n"
+        "  yuzupdf verify FILE [--json]        check signatures (offline); exit 1 unless all valid\n"
+        "  yuzupdf fill IN OUT NAME=VALUE...   fill form fields (checkboxes take yes/no)\n"
+        "  yuzupdf pages IN OUT --delete 2,5 | --rotate 3:90 | --move 4:1 | --insert other.pdf:2\n"
+        "  yuzupdf certs [--json]              card reader status and signing certificates\n"
+        "  yuzupdf sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H | --invisible]\n"
         "                     [--cert NICKNAME] [--reason TEXT] [--location TEXT]\n"
-        "  cacsign skill install               install the agent skill for these commands\n"
+        "  yuzupdf skill install               install the agent skill for these commands\n"
         "\n"
         "Pages are 1-based. --rect is in points from the top-left corner of the page.\n"
         "Add --password-stdin to read an encrypted PDF's password from stdin (after the PIN when signing).\n"
@@ -138,7 +138,7 @@ std::unique_ptr<Poppler::Document> open(const Args &args, const QString &path, Q
 int info(const Args &args)
 {
     if (args.positional.size() < 2)
-        return fail(args, "usage: cacsign info FILE");
+        return fail(args, "usage: yuzupdf info FILE");
     QString error;
     auto doc = open(args, args.positional[1], &error);
     if (!doc)
@@ -174,7 +174,7 @@ int info(const Args &args)
 int verify(const Args &args)
 {
     if (args.positional.size() < 2)
-        return fail(args, "usage: cacsign verify FILE");
+        return fail(args, "usage: yuzupdf verify FILE");
     Signer::ensureReady();
     QString error;
     auto doc = open(args, args.positional[1], &error);
@@ -204,7 +204,7 @@ int verify(const Args &args)
         else
             out() << text;
         out().flush();
-        err() << "cacsign: " << (signatures.isEmpty() ? "no signatures" : "not every signature is valid") << "\n";
+        err() << "yuzupdf: " << (signatures.isEmpty() ? "no signatures" : "not every signature is valid") << "\n";
         return 1;
     }
     return succeed(args, result, text);
@@ -213,7 +213,7 @@ int verify(const Args &args)
 int fill(const Args &args)
 {
     if (args.positional.size() < 4)
-        return fail(args, "usage: cacsign fill IN OUT NAME=VALUE...");
+        return fail(args, "usage: yuzupdf fill IN OUT NAME=VALUE...");
     QString error;
     auto doc = open(args, args.positional[1], &error);
     if (!doc)
@@ -244,7 +244,7 @@ int fill(const Args &args)
 int pages(const Args &args)
 {
     if (args.positional.size() < 3)
-        return fail(args, "usage: cacsign pages IN OUT --delete 2,5 | --rotate 3:90 | --move 4:1 | --insert FILE:AFTER");
+        return fail(args, "usage: yuzupdf pages IN OUT --delete 2,5 | --rotate 3:90 | --move 4:1 | --insert FILE:AFTER");
     const QString in = args.positional[1], target = args.positional[2];
     const QByteArray password = documentPassword(args);
     QTemporaryDir dir;
@@ -318,7 +318,7 @@ int certs(const Args &args)
 int sign(const Args &args)
 {
     if (args.positional.size() < 3)
-        return fail(args, "usage: cacsign sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H | --invisible]");
+        return fail(args, "usage: yuzupdf sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H | --invisible]");
     if (!args.has("--pin-stdin"))
         return fail(args, "the PIN is read from stdin only; pass --pin-stdin");
     const auto ready = Signer::ensureReady();
@@ -338,7 +338,7 @@ int sign(const Args &args)
             if (list[i].nickname == args.option("--cert"))
                 chosen = i;
         if (chosen < 0)
-            return fail(args, QString("No certificate named %1; see cacsign certs.").arg(args.option("--cert")));
+            return fail(args, QString("No certificate named %1; see yuzupdf certs.").arg(args.option("--cert")));
     }
 
     Signer::Request request;
@@ -387,11 +387,11 @@ int sign(const Args &args)
 int skill(const Args &args)
 {
     if (args.positional.value(1) != "install")
-        return fail(args, "usage: cacsign skill install");
+        return fail(args, "usage: yuzupdf skill install");
     QFile source(":/skill/SKILL.md");
     if (!source.open(QIODevice::ReadOnly))
         return fail(args, "the bundled skill is missing");
-    const QString dir = QDir::homePath() + "/.claude/skills/cacsign";
+    const QString dir = QDir::homePath() + "/.claude/skills/yuzupdf";
     QDir().mkpath(dir);
     QSaveFile target(dir + "/SKILL.md");
     if (!target.open(QIODevice::WriteOnly) || target.write(source.readAll()) < 0 || !target.commit())
@@ -411,7 +411,7 @@ int run(const QStringList &raw)
     const Args args = parse(raw);
     const QString command = raw.first();
     if (command == "--version") {
-        out() << "cacsign " << QCoreApplication::applicationVersion() << "\n";
+        out() << "yuzupdf " << QCoreApplication::applicationVersion() << "\n";
         return 0;
     }
     if (command == "help" || command == "--help" || command == "-h") {

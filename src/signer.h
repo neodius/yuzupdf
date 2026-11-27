@@ -1,8 +1,8 @@
 #pragma once
 
 // CAC/PIV signing. Poppler signs through NSS, and NSS reaches the card through
-// OpenSC's PKCS#11 module. cacsign keeps its own NSS database (in
-// ~/.local/share/cacsign/nssdb) with OpenSC and the system trust store
+// OpenSC's PKCS#11 module. yuzupdf keeps its own NSS database (in
+// ~/.local/share/yuzupdf/nssdb) with OpenSC and the system trust store
 // registered, so it never touches Firefox's or Chromium's.
 
 #include <QDateTime>

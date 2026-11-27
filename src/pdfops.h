@@ -1,6 +1,6 @@
 #pragma once
 
-// Everything cacsign does to a PDF, without a window: loading, saving edits,
+// Everything yuzupdf does to a PDF, without a window: loading, saving edits,
 // page operations through qpdf, and reading forms and signatures. The GUI, the
 // command line, and the tests all go through here.
 
@@ -67,7 +67,7 @@ Result removeAnnotation(Poppler::Document *doc, int page, int index);
 QJsonArray signatures(Poppler::Document *doc);
 bool hasSignedSignatures(Poppler::Document *doc);
 
-// A summary for `cacsign info`.
+// A summary for `yuzupdf info`.
 QJsonObject info(Poppler::Document *doc, const QString &path);
 
 // Text search across the document; rects normalized per page.

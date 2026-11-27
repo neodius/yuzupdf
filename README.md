@@ -1,10 +1,10 @@
-# Cacsign
+# YuzuPDF
 
-![Cacsign filling and signing a form](docs/screenshot.png)
+![YuzuPDF filling and signing a form](docs/screenshot.png)
 
 View, fill, annotate, and sign PDFs with your CAC or PIV card, on Omarchy.
 
-Cacsign opens any PDF that Poppler can (PDF 1.0 through 2.0, encrypted,
+YuzuPDF opens any PDF that Poppler can (PDF 1.0 through 2.0, encrypted,
 PDF/A, linearized), fills AcroForm fields, adds highlights, notes, text, and
 ink, deletes, rotates, moves, and inserts pages, and signs with the smart card
 in your reader. Signatures are standard `adbe.pkcs7.detached` signatures, the
@@ -12,14 +12,18 @@ kind Acrobat makes with a CAC, and they verify in Acrobat, Okular, and
 `pdfsig`. The original file is never modified: every change goes to a working
 copy, and saving writes it where you choose.
 
-**Not supported:** dynamic XFA forms (an Adobe-only format, deprecated in PDF
-2.0) can't be filled; Cacsign says so and shows the pages as saved, which you
-can still annotate and sign. Editing a page's existing text and images in place
-isn't supported either.
+**XFA forms:** static XFA forms, which is what most DD, SF, and other
+government forms are, fill like any other form. YuzuPDF also writes the
+values into Adobe's own copy of the form data, so Acrobat shows them, and
+removes the Reader "extended features" stamp that any edit breaks. Dynamic
+XFA forms (built at run time, showing "Please wait..." elsewhere) are being
+added through PDFium's XFA engine on the `dynamic-xfa` branch.
+
+**Not supported:** editing a page's existing text and images in place.
 
 ## Signing with a CAC or PIV card
 
-Plug in a reader, insert your card, and press **Space**. Once the PIN is accepted and the signature is in the document, Save As opens so you can keep the signed copy. Cacsign signs the
+Plug in a reader, insert your card, and press **Space**. Once the PIN is accepted and the signature is in the document, Save As opens so you can keep the signed copy. YuzuPDF signs the
 next empty signature field, or lets you place a new signature by clicking
 where it goes. Pick the certificate (the *Digital Signature* one is chosen for
 you), optionally a reason and location, and enter your PIN.
@@ -29,7 +33,7 @@ What it needs, all in Omarchy or one install away:
 - `pcscd` running: `sudo systemctl enable --now pcscd.socket`
 - OpenSC and a reader driver: `omarchy-pkg-add opensc ccid pcsclite`
 
-Cacsign keeps its own NSS certificate database in `~/.local/share/cacsign/nssdb`
+YuzuPDF keeps its own NSS certificate database in `~/.local/share/yuzupdf/nssdb`
 with OpenSC and the system trust store registered, so it never touches your
 browser's. Signatures made by others show **Signature intact, signer not
 verified** until the issuer's roots are trusted on this machine. For DoD
@@ -75,13 +79,13 @@ Every command takes `--json`, exits 0 or 1, and writes errors to stderr.
 Inputs are never modified.
 
 ```sh
-cacsign info form.pdf                    # pages, version, fields and their values, signatures
-cacsign fill form.pdf out.pdf "Name=Doe, Jane Q" "Certify=yes" "Station=Fort Example"
-cacsign pages in.pdf out.pdf --delete 2,5      # or --rotate 3:90, --move 4:1, --insert other.pdf:2
-cacsign verify signed.pdf                # exit 1 unless every signature is valid
-cacsign certs                            # card reader state and signing certificates
-cacsign sign in.pdf out.pdf --pin-stdin --field RequesterSignature --reason "I approve this document"
-cacsign skill install                    # teach coding agents these commands
+yuzupdf info form.pdf                    # pages, version, fields and their values, signatures
+yuzupdf fill form.pdf out.pdf "Name=Doe, Jane Q" "Certify=yes" "Station=Fort Example"
+yuzupdf pages in.pdf out.pdf --delete 2,5      # or --rotate 3:90, --move 4:1, --insert other.pdf:2
+yuzupdf verify signed.pdf                # exit 1 unless every signature is valid
+yuzupdf certs                            # card reader state and signing certificates
+yuzupdf sign in.pdf out.pdf --pin-stdin --field RequesterSignature --reason "I approve this document"
+yuzupdf skill install                    # teach coding agents these commands
 ```
 
 The PIN is only ever read from stdin. `--password-stdin` opens encrypted PDFs.
@@ -89,9 +93,9 @@ The PIN is only ever read from stdin. `--password-stdin` opens encrypted PDFs.
 ## Building
 
 ```sh
-bin/build      # qmake6 + make into build/cacsign
+bin/build      # qmake6 + make into build/yuzupdf
 bin/test       # the Qt Test suite, offscreen; signs with a throwaway NSS certificate
-bin/install    # makepkg -fsi, so Cacsign shows up in the app launcher
+bin/install    # makepkg -fsi, so YuzuPDF shows up in the app launcher
 ```
 
 `tests/make_fixture.py` regenerates the sample form in `tests/fixtures/`.
