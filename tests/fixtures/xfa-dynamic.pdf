@@ -1,0 +1,117 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /NeedsRendering true /Extensions << /ADBE << /BaseVersion /1.7 /ExtensionLevel 8 >> >> /AcroForm << /XFA [(preamble) 20 0 R (config) 24 0 R (template) 21 0 R (localeSet) 25 0 R (datasets) 22 0 R (postamble) 23 0 R] >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 76 >>
+stream
+BT /F1 14 Tf 72 700 Td (Please wait... this form needs an XFA viewer.) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>
+endobj
+20 0 obj
+<< /Length 46 >>
+stream
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">
+endstream
+endobj
+21 0 obj
+<< /Length 1009 >>
+stream
+<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form1" layout="tb" locale="en_US" restoreState="auto">
+ <pageSet><pageArea name="Page1" id="Page1"><contentArea x="18pt" y="18pt" w="576pt" h="756pt"/><medium stock="default" short="612pt" long="792pt"/></pageArea></pageSet>
+ <subform name="page1" w="576pt" h="756pt">
+  <field name="Name" x="0pt" y="0pt" w="300pt" h="24pt"><ui><textEdit/></ui><caption reserve="60pt"><value><text>Name</text></value></caption></field>
+  <field name="When" x="0pt" y="36pt" w="300pt" h="24pt"><ui><dateTimeEdit/></ui><caption reserve="60pt"><value><text>Date</text></value></caption></field>
+  <field name="Agree" x="0pt" y="72pt" w="200pt" h="24pt"><ui><checkButton/></ui><items><integer>1</integer><integer>0</integer></items><caption reserve="60pt"><value><text>I agree</text></value></caption></field>
+  <field name="Note" x="0pt" y="108pt" w="300pt" h="24pt"><ui><textEdit/></ui><bind match="none"/></field>
+ </subform>
+</subform>
+</template>
+endstream
+endobj
+22 0 obj
+<< /Length 162 >>
+stream
+<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1><page1><Name/><When/><Agree>0</Agree></page1></form1></xfa:data></xfa:datasets>
+endstream
+endobj
+23 0 obj
+<< /Length 10 >>
+stream
+</xdp:xdp>
+endstream
+endobj
+24 0 obj
+<< /Length 392 >>
+stream
+<config xmlns="http://www.xfa.org/schema/xci/3.0/">
+<present><pdf><version>1.7</version><adobeExtensionLevel>8</adobeExtensionLevel><renderPolicy>client</renderPolicy><scriptModel>XFA</scriptModel><interactive>1</interactive></pdf><xdp><packets>*</packets></xdp><destination>pdf</destination></present>
+<acrobat><acrobat7><dynamicRender>required</dynamicRender></acrobat7></acrobat>
+</config>
+endstream
+endobj
+25 0 obj
+<< /Length 2270 >>
+stream
+<localeSet xmlns="http://www.xfa.org/schema/xfa-locale-set/2.7/"><locale name="en_US" desc="English (United States)">
+<calendarSymbols name="gregorian"><monthNames><month>January</month><month>February</month><month>March</month><month>April</month><month>May</month><month>June</month><month>July</month><month>August</month><month>September</month><month>October</month><month>November</month><month>December</month></monthNames>
+<monthNames abbr="1"><month>Jan</month><month>Feb</month><month>Mar</month><month>Apr</month><month>May</month><month>Jun</month><month>Jul</month><month>Aug</month><month>Sep</month><month>Oct</month><month>Nov</month><month>Dec</month></monthNames>
+<dayNames><day>Sunday</day><day>Monday</day><day>Tuesday</day><day>Wednesday</day><day>Thursday</day><day>Friday</day><day>Saturday</day></dayNames>
+<dayNames abbr="1"><day>Sun</day><day>Mon</day><day>Tue</day><day>Wed</day><day>Thu</day><day>Fri</day><day>Sat</day></dayNames>
+<meridiemNames><meridiem>AM</meridiem><meridiem>PM</meridiem></meridiemNames><eraNames><era>BC</era><era>AD</era></eraNames></calendarSymbols>
+<datePatterns><datePattern name="full">EEEE, MMMM D, YYYY</datePattern><datePattern name="long">MMMM D, YYYY</datePattern><datePattern name="med">MMM D, YYYY</datePattern><datePattern name="short">M/D/YY</datePattern></datePatterns>
+<timePatterns><timePattern name="full">h:MM:SS A Z</timePattern><timePattern name="long">h:MM:SS A Z</timePattern><timePattern name="med">h:MM:SS A</timePattern><timePattern name="short">h:MM A</timePattern></timePatterns>
+<dateTimeSymbols>GyMdkHmsSEDFwWahKzZ</dateTimeSymbols>
+<numberPatterns><numberPattern name="numeric">z,zz9.zzz</numberPattern><numberPattern name="currency">$z,zz9.99</numberPattern><numberPattern name="percent">z,zz9%</numberPattern></numberPatterns>
+<numberSymbols><numberSymbol name="decimal">.</numberSymbol><numberSymbol name="grouping">,</numberSymbol><numberSymbol name="percent">%</numberSymbol><numberSymbol name="minus">-</numberSymbol><numberSymbol name="zero">0</numberSymbol></numberSymbols>
+<currencySymbols><currencySymbol name="symbol">$</currencySymbol><currencySymbol name="isoname">USD</currencySymbol><currencySymbol name="decimal">.</currencySymbol></currencySymbols>
+</locale></localeSet>
+endstream
+endobj
+xref
+0 26
+0000000000 65535 f 
+0000000015 00000 n 
+0000000282 00000 n 
+0000000339 00000 n 
+0000000000 65535 f 
+0000000465 00000 n 
+0000000562 00000 n 
+0000000000 65535 f 
+0000000688 00000 n 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000761 00000 n 
+0000000858 00000 n 
+0000001920 00000 n 
+0000002134 00000 n 
+0000002195 00000 n 
+0000002639 00000 n 
+trailer
+<< /Size 26 /Root 1 0 R >>
+startxref
+4962
+%%EOF

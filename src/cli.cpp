@@ -17,6 +17,7 @@
 
 #include "pdfops.h"
 #include "signer.h"
+#include "xfa.h"
 
 namespace Cli {
 
@@ -149,7 +150,8 @@ int info(const Args &args)
       << "PDF " << result["version"].toString() << ", " << result["pages"].toInt() << " pages"
       << (result["encrypted"].toBool() ? ", encrypted" : "") << "\n";
     if (result["form"].toString() == "xfa")
-        t << "Form: XFA (only Adobe software can fill these; the static view is shown)\n";
+        t << "Form: " << (Xfa::kind(args.positional[1], documentPassword(args)) == Xfa::Kind::Dynamic ? "dynamic" : "static")
+          << " XFA\n";
     for (const auto &value : result["fields"].toArray()) {
         const auto f = value.toObject();
         t << "  [" << f["kind"].toString() << "] " << f["name"].toString() << " (page " << f["page"].toInt() + 1 << ")";
@@ -226,10 +228,13 @@ int fill(const Args &args)
         filled.append(pair.section('=', 0, 0));
     }
     QTemporaryDir dir;
-    const QString temp = dir.filePath("filled.pdf");
+    const QString temp = dir.filePath("filled.pdf"), synced = dir.filePath("synced.pdf");
     auto saved = PdfOps::saveWithChanges(doc.get(), temp);
+    // Static XFA forms get the values in their XFA data too, for Acrobat.
     if (saved.ok)
-        saved = PdfOps::atomicCopy(temp, args.positional[2]);
+        saved = Xfa::syncStatic(temp, synced, documentPassword(args));
+    if (saved.ok)
+        saved = PdfOps::atomicCopy(synced, args.positional[2]);
     if (!saved.ok)
         return fail(args, saved.error);
     return succeed(args, {{"output", QFileInfo(args.positional[2]).absoluteFilePath()}, {"filled", filled}},

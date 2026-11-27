@@ -32,6 +32,7 @@ class Backend : public QObject {
     Q_PROPERTY(int generation READ generation NOTIFY documentChanged)
     Q_PROPERTY(QString pdfVersion READ pdfVersion NOTIFY documentChanged)
     Q_PROPERTY(bool xfa READ xfa NOTIFY documentChanged)
+    Q_PROPERTY(QString xfaKind READ xfaKind NOTIFY documentChanged)
     Q_PROPERTY(bool encrypted READ encrypted NOTIFY documentChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
@@ -58,6 +59,7 @@ public:
     int generation() const { return m_generation; }
     QString pdfVersion() const;
     bool xfa() const;
+    QString xfaKind() const;
     bool encrypted() const;
     bool canUndo() const { return m_index > 0; }
     bool canRedo() const { return m_index + 1 < m_versions.size(); }
@@ -155,6 +157,7 @@ private:
     int m_lastPageCount = 0;
     int m_insertAfter = -1;
     bool m_signedHere = false;
+    int m_xfaKind = 0; // Xfa::Kind of the open document
     QString m_busyText;
     QVariantList m_signatures;
     QFutureWatcher<QVariantList> m_signatureWatcher;

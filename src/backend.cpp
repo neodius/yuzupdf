@@ -12,6 +12,7 @@
 
 #include "filepicker.h"
 #include "pagerenderer.h"
+#include "xfa.h"
 
 Backend::Backend(FilePicker *picker, PageRenderer *renderer, QObject *parent)
     : QObject(parent), m_picker(picker), m_renderer(renderer)
@@ -91,7 +92,18 @@ QString Backend::pdfVersion() const
 
 bool Backend::xfa() const
 {
-    return m_doc && m_doc->formType() == Poppler::Document::XfaForm;
+    return m_doc && m_xfaKind != int(Xfa::Kind::None);
+}
+
+QString Backend::xfaKind() const
+{
+    if (!m_doc)
+        return {};
+    switch (Xfa::Kind(m_xfaKind)) {
+    case Xfa::Kind::Static: return "static";
+    case Xfa::Kind::Dynamic: return "dynamic";
+    default: return {};
+    }
 }
 
 bool Backend::encrypted() const
@@ -203,6 +215,7 @@ void Backend::unlock(const QString &password)
     m_savedIndex = 0;
     m_versionCounter = 0;
     m_signedHere = false;
+    m_xfaKind = int(Xfa::kind(first, m_password));
     if (!reload()) {
         m_doc.reset();
         m_versions.clear();
@@ -214,8 +227,8 @@ void Backend::unlock(const QString &password)
         return;
     }
     emit historyChanged();
-    if (xfa())
-        emit notice(tr("This PDF uses XFA forms, which only Adobe software can fill. Its static pages are shown."));
+    if (m_xfaKind == int(Xfa::Kind::Dynamic))
+        emit notice(tr("This is a dynamic XFA form."));
 }
 
 void Backend::close()
@@ -293,7 +306,15 @@ bool Backend::pushVersion(const QString &path)
 bool Backend::commit()
 {
     const QString path = nextVersionPath();
-    const auto result = PdfOps::saveWithChanges(m_doc.get(), path);
+    // A static XFA form gets its XFA data rewritten from the fields, so
+    // Acrobat shows what was typed here.
+    const bool syncXfa = m_xfaKind == int(Xfa::Kind::Static);
+    const QString written = syncXfa ? path + ".fields.pdf" : path;
+    auto result = PdfOps::saveWithChanges(m_doc.get(), written);
+    if (result.ok && syncXfa) {
+        result = Xfa::syncStatic(written, path, m_password);
+        QFile::remove(written);
+    }
     if (!result.ok) {
         emit errorOccurred(result.error);
         reload(); // drop the in-memory change that failed to save

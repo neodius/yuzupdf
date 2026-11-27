@@ -322,9 +322,12 @@ QJsonArray fields(Poppler::Document *doc, int onlyPage)
             }
             case Poppler::FormField::FormChoice: {
                 auto *choice = static_cast<Poppler::FormFieldChoice *>(field.get());
-                QJsonArray choices, current;
+                QJsonArray choices, current, exports;
                 for (const auto &c : choice->choices())
                     choices.append(c);
+                for (const auto &pair : choice->choicesWithExportValues())
+                    exports.append(pair.second.isEmpty() ? pair.first : pair.second);
+                f["exports"] = exports;
                 QStringList values;
                 for (int index : choice->currentChoices()) {
                     current.append(index);

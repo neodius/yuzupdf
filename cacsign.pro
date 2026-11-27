@@ -1,7 +1,7 @@
-QT += core gui qml quick quickcontrols2 dbus concurrent
+QT += core gui qml quick quickcontrols2 dbus concurrent xml
 
-CONFIG += c++17 release link_pkgconfig
-PKGCONFIG += poppler-qt6 nss
+CONFIG += c++20 release link_pkgconfig
+PKGCONFIG += poppler-qt6 poppler nss
 TARGET = cacsign
 TEMPLATE = app
 
@@ -14,7 +14,8 @@ HEADERS += \
     src/portalfilepicker.h \
     src/signer.h \
     src/theme.h \
-    src/translator.h
+    src/translator.h \
+    src/xfa.h
 
 SOURCES += \
     src/main.cpp \
@@ -25,6 +26,7 @@ SOURCES += \
     src/portalfilepicker.cpp \
     src/signer.cpp \
     src/theme.cpp \
-    src/translator.cpp
+    src/translator.cpp \
+    src/xfa.cpp
 
 RESOURCES += src/resources.qrc

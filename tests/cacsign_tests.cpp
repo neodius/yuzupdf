@@ -16,6 +16,7 @@
 #include "signer.h"
 #include "theme.h"
 #include "translator.h"
+#include "xfa.h"
 
 // Answers every dialog with a preset path, so the backend's open, save, and
 // insert paths run without a portal.
@@ -281,6 +282,49 @@ private slots:
         QVERIFY(!sigs[0].toObject()["coversDocument"].toBool());
         // The edit was appended: the signed bytes are a prefix of the result.
         QVERIFY(readAll(edited).startsWith(readAll(second.output)));
+    }
+
+    void detectsXfaKinds()
+    {
+        QCOMPARE(Xfa::kind(FIXTURE, {}), Xfa::Kind::None);
+        QCOMPARE(Xfa::kind(FIXTURE_DIR "/xfa-static.pdf", {}), Xfa::Kind::Static);
+        QCOMPARE(Xfa::kind(FIXTURE_DIR "/xfa-dynamic.pdf", {}), Xfa::Kind::Dynamic);
+    }
+
+    void syncsStaticXfaData()
+    {
+        QTemporaryDir dir;
+        QString error;
+        auto doc = PdfOps::load(FIXTURE_DIR "/xfa-static.pdf", {}, &error);
+        QVERIFY(doc);
+        QVERIFY(PdfOps::setFieldValue(doc.get(), "form1[0].page1[0].Name[0]", "Doe, Jane Q").ok);
+        QVERIFY(PdfOps::setFieldValue(doc.get(), "form1[0].page1[0].When[0]", "11/27/2026").ok);
+        QVERIFY(PdfOps::setFieldValue(doc.get(), "form1[0].page1[0].Agree[0]", "yes").ok);
+        QVERIFY(PdfOps::setFieldValue(doc.get(), "form1[0].page1[0].Note[0]", "not bound").ok);
+        const QString fields = dir.filePath("fields.pdf"), synced = dir.filePath("synced.pdf");
+        QVERIFY(PdfOps::saveWithChanges(doc.get(), fields).ok);
+        const auto result = Xfa::syncStatic(fields, synced, {});
+        QVERIFY2(result.ok, qPrintable(result.error));
+
+        const QString data = QString::fromUtf8(Xfa::datasets(synced, {}));
+        QVERIFY2(data.contains("<Name>Doe, Jane Q</Name>"), qPrintable(data));
+        // Dates go into XFA data in canonical form, check boxes as their on value.
+        QVERIFY2(data.contains("<When>2026-11-27</When>"), qPrintable(data));
+        QVERIFY2(data.contains("<Agree>1</Agree>"), qPrintable(data));
+        // A field bound to nothing stays out of the data.
+        QVERIFY(!data.contains("not bound"));
+        // The update is appended: the fields file is a prefix of the result.
+        QVERIFY(readAll(synced).startsWith(readAll(fields)));
+        // And the AcroForm still has the values.
+        auto reread = PdfOps::load(synced, {}, &error);
+        QCOMPARE(fieldNamed(reread.get(), "form1[0].page1[0].Name[0]")["value"].toString(), QString("Doe, Jane Q"));
+    }
+
+    void leavesNonXfaFilesAlone()
+    {
+        QTemporaryDir dir;
+        QVERIFY(Xfa::syncStatic(FIXTURE, dir.filePath("same.pdf"), {}).ok);
+        QCOMPARE(readAll(dir.filePath("same.pdf")), readAll(FIXTURE));
     }
 
     void backendUndoesRedoesAndSaves()

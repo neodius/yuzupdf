@@ -213,7 +213,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: xfaText.implicitHeight + 16
-                visible: backend.loaded && backend.xfa
+                visible: backend.loaded && backend.xfaKind === "dynamic"
                 color: "#3a2f0b"
                 Label {
                     id: xfaText
@@ -221,7 +221,7 @@ ApplicationWindow {
                     anchors.margins: 8
                     wrapMode: Text.Wrap
                     color: "#ffe9a8"
-                    text: qsTr("This PDF uses Adobe XFA forms. Only Adobe software can fill them; the pages as saved are shown, and you can still annotate and sign.")
+                    text: qsTr("This is a dynamic XFA form. Its pages are laid out by PDFium's XFA engine.")
                 }
             }
 
