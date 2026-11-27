@@ -19,7 +19,7 @@ isn't supported either.
 
 ## Signing with a CAC or PIV card
 
-Plug in a reader, insert your card, and press **Space**. Cacsign signs the
+Plug in a reader, insert your card, and press **Space**. Once the PIN is accepted and the signature is in the document, Save As opens so you can keep the signed copy. Cacsign signs the
 next empty signature field, or lets you place a new signature by clicking
 where it goes. Pick the certificate (the *Digital Signature* one is chosen for
 you), optionally a reason and location, and enter your PIN.

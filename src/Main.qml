@@ -31,6 +31,7 @@ ApplicationWindow {
     property int searchIndex: -1
     property int currentPage: view.currentPage
     property bool quitting: false
+    property bool savingSignature: false // Save As opened by a finished signature
     property var afterSave: null         // what to do once a save asked for by the discard dialog lands
 
     readonly property bool modalOpen: signDialog.visible || passwordDialog.visible || textDialog.visible
@@ -127,16 +128,27 @@ ApplicationWindow {
                 win.tool = "select"
                 win.signaturesVisible = true
                 win.toast(message, false)
+                // A signature isn't done until it's in a file: go straight to
+                // Save As, even if this document was saved before.
+                win.savingSignature = true
+                backend.saveAs()
             } else {
                 signDialog.fail(message, badPin)
             }
         }
         function onSaved(path) {
+            win.savingSignature = false
             const f = win.afterSave
             win.afterSave = null
             if (f) f()
         }
-        function onSaveCancelled() { win.afterSave = null }
+        function onSaveCancelled() {
+            win.afterSave = null
+            if (win.savingSignature) {
+                win.savingSignature = false
+                win.toast(qsTr("Not saved yet: the signed copy is only in this window. Press Ctrl+S to save it."), true)
+            }
+        }
     }
 
     // ── Shortcuts ────────────────────────────────────────────────────────

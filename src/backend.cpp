@@ -60,7 +60,7 @@ Backend::Backend(FilePicker *picker, PageRenderer *renderer, QObject *parent)
             return;
         }
         m_signedHere = true;
-        emit signingFinished(true, tr("Signed. Save to keep it."), false);
+        emit signingFinished(true, tr("Signed. Choose where to save the signed PDF."), false);
     });
 }
 
