@@ -171,6 +171,9 @@ private slots:
         QVERIFY(PdfOps::addHighlight(doc.get(), 0, QRectF(r["x"].toDouble() - 0.01, r["y"].toDouble() - 0.005,
                                                           r["w"].toDouble() + 0.02, r["h"].toDouble() + 0.01),
                                      "#FFE45C").ok);
+        // Underline and strikeout mark the same words.
+        QVERIFY(PdfOps::addHighlight(doc.get(), 1, QRectF(0.05, 0.05, 0.9, 0.12), "#E5484D", "underline").ok);
+        QVERIFY(PdfOps::addHighlight(doc.get(), 1, QRectF(0.05, 0.05, 0.9, 0.12), "#000000", "strikeout").ok);
         // A click on empty paper says there's no text there.
         QVERIFY(!PdfOps::addHighlight(doc.get(), 0, QRectF(0.9, 0.95, 0.001, 0.001), "#FFE45C").ok);
         QVERIFY(PdfOps::addNote(doc.get(), 0, QPointF(0.8, 0.1), "Check the dates", "#FFD60A").ok);
@@ -186,7 +189,7 @@ private slots:
             types << a.toObject()["type"].toString();
         types.sort();
         QCOMPARE(types, QStringList({"highlight", "ink", "text"}));
-        QCOMPARE(PdfOps::annotations(reread.get(), 1).size(), 1);
+        QCOMPARE(PdfOps::annotations(reread.get(), 1).size(), 3);
 
         const int note = PdfOps::annotations(reread.get(), 0)[0].toObject()["index"].toInt();
         QVERIFY(PdfOps::removeAnnotation(reread.get(), 0, note).ok);

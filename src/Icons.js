@@ -1,0 +1,32 @@
+// Line icons on a 24-unit grid, drawn by Icon.qml. Kept simple and
+// stroke-only so they read at 18-22 px and take the theme color.
+.pragma library
+
+var expand = "M7 6l6 6-6 6 M13 6l6 6-6 6"
+var collapse = "M17 6l-6 6 6 6 M11 6l-6 6 6 6"
+var select = "M6 3l12 8.5-5.2 1.1 3 5.6-2.4 1.3-3-5.7-4.4 3.4z"
+var highlight = "M14.5 4.5l5 5-8 8-5 0 0-5z M12 7l5 5 M4 20.5h10"
+var note = "M4 5h16v11H10l-4 3.5V16H4z M8 9h8 M8 12h5"
+var draw = "M3.5 16c2.2-4.5 4.4-5.2 5.6-2.2s2.8 3.1 4.4-.6 3.6-4.2 7-1.7 M15 6l3-3 3 3-3 3z"
+var text = "M5 7V5h14v2 M12 5v14 M9 19h6"
+var sign = "M3 20h18 M6.5 16.5l10-10 2.5 2.5-10 10H6.5z M14.5 8.5l2.5 2.5"
+var pages = "M8 3h8l4 4v11H8z M16 3v4h4 M4 7v14h12"
+var view = "M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13z M15.5 15.5l5 5"
+var rotateLeft = "M4 4v5h5 M4.6 9A8 8 0 1 1 6.3 17.4"
+var rotateRight = "M20 4v5h-5 M19.4 9A8 8 0 1 0 17.7 17.4"
+var up = "M12 19V5 M6 11l6-6 6 6"
+var down = "M12 5v14 M6 13l6 6 6-6"
+var insert = "M6 3h8l4 4v14H6z M14 3v4h4 M12 10v7 M8.5 13.5h7"
+var trash = "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6"
+var thumbnails = "M4 4h6v7H4z M14 4h6v7h-6z M4 15h6v5H4z M14 15h6v5h-6z"
+var find = view
+var zoomIn = "M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13z M15.5 15.5l5 5 M7.5 10.5h6 M10.5 7.5v6"
+var zoomOut = "M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13z M15.5 15.5l5 5 M7.5 10.5h6"
+var fitWidth = "M3 5v14 M21 5v14 M7 12h10 M10 9l-3 3 3 3 M14 9l3 3-3 3"
+var fitPage = "M6 3h12v18H6z M9 8l3-3 3 3 M9 16l3 3 3-3"
+var nextField = "M4 12h12 M12 7l5 5-5 5 M20 5v14"
+var clear = "M6 6l12 12 M18 6L6 18"
+var place = "M5 5h14v10H5z M9 19h6 M12 15v4 M8 10h4"
+var panel = "M4 4h16v16H4z M14 4v16 M16.5 8h1 M16.5 11h1"
+var verify = "M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z M8.5 12l2.5 2.5 4.5-5"
+var signNext = "M3 20h10 M6.5 16.5l8-8 2.5 2.5-8 8H6.5z M16 18h5 M19 15.5l2.5 2.5-2.5 2.5"

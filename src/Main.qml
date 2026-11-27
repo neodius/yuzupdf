@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
@@ -22,7 +23,47 @@ ApplicationWindow {
     property bool helpVisible: false
     property bool sidebarVisible: true
     property bool signaturesVisible: false
-    property bool searchVisible: false
+    // The rail action whose options show along the top: select, highlight,
+    // note, draw, text, sign, pages, view. `tool` is what the pointer does.
+    property string section: "select"
+    readonly property bool searchVisible: section === "view"
+
+    // Tool options, kept between runs.
+    property alias highlightKind: toolSettings.highlightKind
+    property alias highlightColor: toolSettings.highlightColor
+    property alias markColor: toolSettings.markColor
+    property alias noteColor: toolSettings.noteColor
+    property alias inkColor: toolSettings.inkColor
+    property alias inkWidth: toolSettings.inkWidth
+    property alias textColor: toolSettings.textColor
+    property alias textSize: toolSettings.textSize
+    Settings {
+        id: toolSettings
+        category: "tools"
+        property string highlightKind: "highlight"
+        property string highlightColor: "#FFE45C"
+        property string markColor: "#E5484D"
+        property string noteColor: "#FFD60A"
+        property string inkColor: "#1F4FD8"
+        property real inkWidth: 2
+        property string textColor: "#000000"
+        property real textSize: 12
+        property alias railExpanded: rail.expanded
+    }
+
+    // Picking an action on the rail shows its options; the annotation
+    // actions also arm their tool, the others leave the pointer selecting.
+    function setSection(name) {
+        if (dynamicXfa && ["highlight", "note", "draw", "text", "pages"].indexOf(name) >= 0) {
+            toast(qsTr("Annotations and page changes aren't available on dynamic XFA forms; Acrobat redraws their pages from the form."), false)
+            return
+        }
+        section = name
+        tool = ["highlight", "note", "draw", "text"].indexOf(name) >= 0 ? name : "select"
+        selected = null
+        if (name === "view")
+            Qt.callLater(topBar.focusSearch)
+    }
     property real zoom: 1.0
     property var selected: null          // {page, index} of the selected annotation
     property var pendingField: null      // {page, id} to start editing once it exists
@@ -54,17 +95,21 @@ ApplicationWindow {
         return list
     }
 
+    // The single-key shortcuts: an action's section, and for S straight to
+    // placing a signature.
     function setTool(name) {
-        if (dynamicXfa && name !== "select" && name !== "sign") {
-            toast(qsTr("Annotations aren't available on dynamic XFA forms; Acrobat redraws their pages from the form."), false)
-            return
-        }
         if (dynamicXfa && name === "sign") {
+            section = "sign"
             signDialog.openFor({ page: currentPage, invisible: true })
             return
         }
-        tool = (tool === name && name !== "select") ? "select" : name
-        selected = null
+        if (tool === name && name !== "select") {
+            setSection("select")
+            return
+        }
+        setSection(name)
+        if (name === "sign")
+            tool = "sign"
     }
 
     function toast(message, isError) { toaster.show(message, isError) }
@@ -180,7 +225,11 @@ ApplicationWindow {
     // Ctrl+Shift+Z is StandardKey.Redo on Linux; naming a key twice makes Qt
     // treat it as ambiguous and fire neither.
     Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: backend.redo() }
-    Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; enabled: win.keysFree && (win.tool !== "select" || win.selected !== null || win.searchVisible); onActivated: { win.tool = "select"; win.selected = null; win.searchVisible = false; win.searchHits = [] } }
+    Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; enabled: win.keysFree && (win.section !== "select" || win.tool !== "select" || win.selected !== null); onActivated: { win.setSection("select"); win.searchHits = [] } }
+    Shortcut { sequence: "P"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setSection(win.section === "pages" ? "select" : "pages") }
+    Shortcut { sequence: "F"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setSection(win.section === "view" ? "select" : "view") }
+    Shortcut { sequence: "9"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: view.fitPage() }
+    Shortcut { sequence: "F10"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: topBar.openMenu() }
     Shortcut { sequence: "V"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setTool("select") }
     Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setTool("highlight") }
     Shortcut { sequence: "N"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setTool("note") }
@@ -190,9 +239,9 @@ ApplicationWindow {
     Shortcut { sequence: "G"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.signaturesVisible = !win.signaturesVisible }
     Shortcut { sequence: "U"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: updateDialog.open() }
     Shortcut { sequence: "B"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.sidebarVisible = !win.sidebarVisible }
-    Shortcut { sequences: [StandardKey.Find]; context: Qt.ApplicationShortcut; enabled: backend.loaded && !win.modalOpen && !win.dynamicXfa; onActivated: { win.searchVisible = true; topBar.focusSearch() } }
+    Shortcut { sequences: [StandardKey.Find]; context: Qt.ApplicationShortcut; enabled: backend.loaded && !win.modalOpen && !win.dynamicXfa; onActivated: { win.setSection("view"); topBar.focusSearch() } }
     // A bare slash is typed text inside a field, so it only finds when keys are free.
-    Shortcut { sequence: "/"; context: Qt.ApplicationShortcut; enabled: win.docKeys && !win.dynamicXfa; onActivated: { win.searchVisible = true; topBar.focusSearch() } }
+    Shortcut { sequence: "/"; context: Qt.ApplicationShortcut; enabled: win.docKeys && !win.dynamicXfa; onActivated: { win.setSection("view"); topBar.focusSearch() } }
     Shortcut { sequences: ["+", "=", StandardKey.ZoomIn]; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: view.zoomBy(1.2) }
     Shortcut { sequences: ["-", StandardKey.ZoomOut]; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: view.zoomBy(1 / 1.2) }
     Shortcut { sequence: "0"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: view.setZoom(1.0) }
@@ -251,6 +300,13 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 0
+
+                ToolRail {
+                    id: rail
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: implicitWidth
+                    visible: backend.loaded
+                }
 
                 PageThumbnails {
                     Layout.fillHeight: true

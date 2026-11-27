@@ -580,25 +580,31 @@ void Backend::setFieldChoice(int page, int id, int index)
     apply({});
 }
 
-void Backend::addHighlight(int page, const QRectF &rect)
+void Backend::addHighlight(int page, const QRectF &rect, const QString &color, const QString &kind)
 {
     if (m_doc)
-        apply(PdfOps::addHighlight(m_doc.get(), page, rect, highlightColor));
+        apply(PdfOps::addHighlight(m_doc.get(), page, rect, color, kind));
 }
 
-void Backend::addNote(int page, const QPointF &at, const QString &text)
+void Backend::addNote(int page, const QPointF &at, const QString &text, const QString &color)
 {
     if (m_doc && !text.trimmed().isEmpty())
-        apply(PdfOps::addNote(m_doc.get(), page, at, text, noteColor));
+        apply(PdfOps::addNote(m_doc.get(), page, at, text, color));
 }
 
-void Backend::addFreeText(int page, const QRectF &rect, const QString &text)
+void Backend::addFreeText(int page, const QRectF &rect, const QString &text, const QString &color, double fontSize)
 {
     if (m_doc && !text.trimmed().isEmpty())
-        apply(PdfOps::addFreeText(m_doc.get(), page, rect, text, "#000000"));
+        apply(PdfOps::addFreeText(m_doc.get(), page, rect, text, color, fontSize));
 }
 
-void Backend::addInk(int page, const QVariantList &strokes)
+void Backend::verifySignatures()
+{
+    if (m_doc)
+        refreshSignatures();
+}
+
+void Backend::addInk(int page, const QVariantList &strokes, const QString &color, double width)
 {
     if (!m_doc)
         return;
@@ -611,7 +617,7 @@ void Backend::addInk(int page, const QVariantList &strokes)
             paths << path;
     }
     if (!paths.isEmpty())
-        apply(PdfOps::addInk(m_doc.get(), page, paths, inkColor));
+        apply(PdfOps::addInk(m_doc.get(), page, paths, color, width));
 }
 
 void Backend::removeAnnotation(int page, int index)

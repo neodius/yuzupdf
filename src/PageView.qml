@@ -39,6 +39,13 @@ ListView {
         })
     }
     function zoomBy(f) { setZoom(win.zoom * f) }
+    // The whole current page in view.
+    function fitPage() {
+        const size = backend.pageSize(currentPage)
+        const heightAtFit = fitWidth * size.height / Math.max(1, size.width)
+        setZoom(Math.min(1, (height - topMargin - bottomMargin) / Math.max(1, heightAtFit)))
+        Qt.callLater(showPage, currentPage)
+    }
     function scrollBy(dy) {
         contentY = Math.max(-topMargin, Math.min(contentY + dy, contentHeight - height + bottomMargin))
     }

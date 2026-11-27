@@ -4,7 +4,7 @@ pkgrel=1
 pkgdesc='View, fill, annotate, and CAC/PIV-sign PDFs'
 arch=('x86_64' 'aarch64')
 license=('MIT')
-depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'poppler-qt6' 'nss' 'qpdf'
+depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'poppler-qt6' 'nss' 'qpdf'
          'opensc' 'pcsclite' 'ccid' 'xdg-desktop-portal')
 makedepends=('gcc' 'make' 'curl' 'python')
 # The app was called cacsign before it was YuzuPDF.

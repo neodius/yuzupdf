@@ -1,13 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="14" fill="#FFD60A"/>
-  <!-- the page -->
-  <path d="M17 10h21l10 10v34a2 2 0 0 1-2 2H17a2 2 0 0 1-2-2V12a2 2 0 0 1 2-2z" fill="#ffffff"/>
-  <path d="M38 10v8a2 2 0 0 0 2 2h8z" fill="#d9d9de"/>
-  <rect x="20" y="22" width="14" height="2.5" rx="1.25" fill="#9a9aa2"/>
-  <rect x="20" y="28" width="22" height="2.5" rx="1.25" fill="#9a9aa2"/>
-  <!-- the signature line -->
-  <path d="M20 44c3-6 5-6 6-2s3 4 5-1 4-3 4 1" fill="none" stroke="#0e0e10" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- the card's contact chip -->
-  <rect x="38" y="38" width="16" height="13" rx="2.5" fill="#d4a017" stroke="#0e0e10" stroke-width="1.6"/>
-  <path d="M38 44.5h16M46 38v13M42 38v4M50 38v4M42 47v4M50 47v4" stroke="#0e0e10" stroke-width="1.2"/>
+  <!-- YuzuPDF: a sliced yuzu. -->
+  <!-- leaf -->
+  <path d="M41 13.5 C44 5 53 2.5 61 4.5 C59 13 51 17.5 41 13.5 Z" fill="#6DB33F"/>
+  <path d="M42.5 12.8 C47.5 10 53 7.5 58.5 6" fill="none" stroke="#4A8A28" stroke-width="1.3" stroke-linecap="round"/>
+  <!-- rind -->
+  <circle cx="30" cy="35" r="25.5" fill="#F4BC1C"/>
+  <circle cx="30" cy="35" r="25.5" fill="none" stroke="#D3960E" stroke-width="1.6"/>
+  <g fill="#E0A314"><circle cx="53.23" cy="37.85" r="0.75"/><circle cx="51.48" cy="44.28" r="0.75"/><circle cx="48.00" cy="49.96" r="0.75"/><circle cx="43.05" cy="54.42" r="0.75"/><circle cx="37.05" cy="57.31" r="0.75"/><circle cx="30.48" cy="58.40" r="0.75"/><circle cx="23.87" cy="57.58" r="0.75"/><circle cx="17.76" cy="54.94" r="0.75"/><circle cx="12.64" cy="50.69" r="0.75"/><circle cx="8.92" cy="45.16" r="0.75"/><circle cx="6.91" cy="38.81" r="0.75"/><circle cx="6.77" cy="32.15" r="0.75"/><circle cx="8.52" cy="25.72" r="0.75"/><circle cx="12.00" cy="20.04" r="0.75"/><circle cx="16.95" cy="15.58" r="0.75"/><circle cx="22.95" cy="12.69" r="0.75"/><circle cx="29.52" cy="11.60" r="0.75"/><circle cx="36.13" cy="12.42" r="0.75"/><circle cx="42.24" cy="15.06" r="0.75"/><circle cx="47.36" cy="19.31" r="0.75"/><circle cx="51.08" cy="24.84" r="0.75"/><circle cx="53.09" cy="31.19" r="0.75"/></g>
+  <!-- pith -->
+  <circle cx="30" cy="35" r="21.6" fill="#FFF6D2"/>
+  <!-- segments -->
+  <g fill="#FFD23F"><path d="M30.48 31.63 L31.07 15.83 A19.2 19.2 0 0 1 40.40 18.86 L31.59 31.99 Z"/><path d="M32.37 32.56 L42.13 20.12 A19.2 19.2 0 0 1 47.90 28.06 L33.05 33.50 Z"/><path d="M33.35 34.42 L48.56 30.10 A19.2 19.2 0 0 1 48.56 39.90 L33.35 35.58 Z"/><path d="M33.05 36.50 L47.90 41.94 A19.2 19.2 0 0 1 42.13 49.88 L32.37 37.44 Z"/><path d="M31.59 38.01 L40.40 51.14 A19.2 19.2 0 0 1 31.07 54.17 L30.48 38.37 Z"/><path d="M29.52 38.37 L28.93 54.17 A19.2 19.2 0 0 1 19.60 51.14 L28.41 38.01 Z"/><path d="M27.63 37.44 L17.87 49.88 A19.2 19.2 0 0 1 12.10 41.94 L26.95 36.50 Z"/><path d="M26.65 35.58 L11.44 39.90 A19.2 19.2 0 0 1 11.44 30.10 L26.65 34.42 Z"/><path d="M26.95 33.50 L12.10 28.06 A19.2 19.2 0 0 1 17.87 20.12 L27.63 32.56 Z"/><path d="M28.41 31.99 L19.60 18.86 A19.2 19.2 0 0 1 28.93 15.83 L29.52 31.63 Z"/></g>
+  <g stroke="#FFE68A" stroke-width="1.6" stroke-linecap="round" fill="none"><path d="M32.47 27.39 L34.79 20.26"/><path d="M36.47 30.30 L42.54 25.89"/><path d="M38.00 35.00 L45.50 35.00"/><path d="M36.47 39.70 L42.54 44.11"/><path d="M32.47 42.61 L34.79 49.74"/><path d="M27.53 42.61 L25.21 49.74"/><path d="M23.53 39.70 L17.46 44.11"/><path d="M22.00 35.00 L14.50 35.00"/><path d="M23.53 30.30 L17.46 25.89"/><path d="M27.53 27.39 L25.21 20.26"/></g>
+  <g fill="#FFFBEA" stroke="#E9C25A" stroke-width="0.5"><ellipse cx="36.39" cy="37.33" rx="1.25" ry="2.1" transform="rotate(110 36.39 37.33)"/><ellipse cx="25.81" cy="40.36" rx="1.25" ry="2.1" transform="rotate(218 25.81 40.36)"/><ellipse cx="26.20" cy="29.36" rx="1.25" ry="2.1" transform="rotate(326 26.20 29.36)"/><ellipse cx="34.19" cy="29.64" rx="1.25" ry="2.1" transform="rotate(398 34.19 29.64)"/></g>
+  <circle cx="30" cy="35" r="2.4" fill="#FFF6D2"/>
 </svg>

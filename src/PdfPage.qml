@@ -192,19 +192,22 @@ Item {
                 if (win.tool === "highlight") {
                     // A click highlights the word under it.
                     const hit = dragged ? r : Qt.rect(mouse.x - 2, mouse.y - 2, 4, 4)
-                    Qt.callLater(backend.addHighlight, page, root.normRect(hit))
+                    Qt.callLater(backend.addHighlight, page, root.normRect(hit),
+                                 win.highlightKind === "highlight" ? win.highlightColor : win.markColor, win.highlightKind)
                 } else if (win.tool === "note") {
                     const at = root.norm(mouse.x, mouse.y)
-                    textDialog.ask(qsTr("Add note"), "", true, function (text) { backend.addNote(page, at, text) })
+                    const color = win.noteColor
+                    textDialog.ask(qsTr("Add note"), "", true, function (text) { backend.addNote(page, at, text, color) })
                 } else if (win.tool === "text") {
                     const box = dragged ? r : Qt.rect(mouse.x, mouse.y - 10 * root.scale, 220 * root.scale, 22 * root.scale)
                     const normalized = root.normRect(box)
-                    textDialog.ask(qsTr("Add text"), "", true, function (text) { backend.addFreeText(page, normalized, text) })
+                    const color = win.textColor, size = win.textSize
+                    textDialog.ask(qsTr("Add text"), "", true, function (text) { backend.addFreeText(page, normalized, text, color, size) })
                 } else if (win.tool === "draw") {
                     const points = stroke.map(p => root.norm(p.x, p.y))
                     stroke = []
                     ink.update()
-                    if (points.length > 1) Qt.callLater(backend.addInk, page, [points])
+                    if (points.length > 1) Qt.callLater(backend.addInk, page, [points], win.inkColor, win.inkWidth)
                 } else if (win.tool === "sign") {
                     if (r.width > 60 && r.height > 24) root.placeStamp(r.x, r.y, r.width, r.height)
                     else root.placeStamp(mouse.x, mouse.y)
@@ -216,7 +219,8 @@ Item {
         Rectangle {
             id: band
             visible: toolArea.dragging && win.tool !== "draw" && width > 0
-            color: win.tool === "highlight" ? Qt.alpha("#FFE45C", 0.35) : Qt.alpha(theme.accent, 0.12)
+            color: win.tool === "highlight" ? Qt.alpha(win.highlightKind === "highlight" ? win.highlightColor : win.markColor, 0.35)
+                                            : Qt.alpha(theme.accent, 0.12)
             border.color: theme.accent
             border.width: 1
         }
@@ -231,8 +235,8 @@ Item {
                 ctx.clearRect(0, 0, width, height)
                 const s = toolArea.stroke
                 if (s.length < 2) return
-                ctx.strokeStyle = "#1F4FD8"
-                ctx.lineWidth = Math.max(1.5, 2 * root.scale)
+                ctx.strokeStyle = win.inkColor
+                ctx.lineWidth = Math.max(1, win.inkWidth * root.scale)
                 ctx.lineCap = "round"
                 ctx.lineJoin = "round"
                 ctx.beginPath()

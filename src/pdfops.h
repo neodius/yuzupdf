@@ -56,10 +56,14 @@ Poppler::FormField *findField(Poppler::Document *doc, int page, int id,
 
 // Annotations. Rects and points are normalized to the page, (0,0) top left.
 QJsonArray annotations(Poppler::Document *doc, int page);
-Result addHighlight(Poppler::Document *doc, int page, const QRectF &rect, const QString &color);
+// kind: highlight, underline, strikeout, squiggly
+Result addHighlight(Poppler::Document *doc, int page, const QRectF &rect, const QString &color,
+                    const QString &kind = "highlight");
 Result addNote(Poppler::Document *doc, int page, const QPointF &at, const QString &text, const QString &color);
-Result addFreeText(Poppler::Document *doc, int page, const QRectF &rect, const QString &text, const QString &color);
-Result addInk(Poppler::Document *doc, int page, const QList<QVector<QPointF>> &paths, const QString &color);
+Result addFreeText(Poppler::Document *doc, int page, const QRectF &rect, const QString &text, const QString &color,
+                   double fontSize = 12);
+Result addInk(Poppler::Document *doc, int page, const QList<QVector<QPointF>> &paths, const QString &color,
+              double width = 2);
 Result removeAnnotation(Poppler::Document *doc, int page, int index);
 
 // Signatures, validated offline (no OCSP or AIA fetching), so checking a file

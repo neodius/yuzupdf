@@ -53,32 +53,44 @@ Signing a document that's already signed adds the new signature after the
 old ones, so they stay valid, and the same goes for filling or annotating it
 afterwards. Readers then report those changes as made after signing.
 
+## The window
+
+The actions run down the left side (the chevron at the top shows their
+names). Picking one shows its options along the top: highlight, underline,
+or strikeout and their colors; note, ink, and text colors, ink width, and
+text size; signing; page operations; find and zoom. The yuzu at the top left
+is the menu: Back and Forward (undo and redo), Open, Save, Save As, Update,
+and Exit.
+
 ## Shortcuts
 
 | Key | Action |
 | --- | --- |
+| `F10` | The yuzu menu |
 | `Space` | Sign the next empty signature field, or place a new signature |
-| `S` | Signature tool: click or drag where it goes |
-| `Enter` | (signature tool) Place the signature in the middle of the page |
+| `S` | Sign, placing a signature where you click or drag |
+| `Enter` | (placing a signature) Put it in the middle of the page |
 | `G` | Signatures panel |
-| `V` / `Esc` | Select tool: fill forms, select annotations |
+| `V` / `Esc` | Select: fill forms, select annotations |
 | `Tab` / `Shift+Tab` | Next / previous form field (`Enter` toggles checkboxes and opens choices) |
-| `H` | Highlight: click a word or drag over text |
+| `H` | Highlight: click a word or drag over text (or underline, strikeout) |
 | `N` | Sticky note |
 | `T` | Text box |
 | `D` | Draw |
+| `P` | Pages: rotate, move, insert, delete |
+| `F` / `Ctrl+F` / `/` | View: find text (`Enter`, `Shift+Enter` for next and previous) and zoom |
 | `Del` | Delete the selected annotation |
 | `Ctrl+O` | Open a PDF (or drop one on the window) |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save as |
-| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo (every edit, page change, and signature) |
-| `Ctrl+F` / `/` | Find text (`Enter`, `Shift+Enter` for next and previous) |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Back / Forward (undo and redo every edit, page change, and signature) |
 | `J` `K` / `PgDn` `PgUp` / `Home` `End` | Scroll / next and previous page / first and last page |
-| `+` `-` `0` / `Ctrl`+wheel | Zoom in, out, fit width |
+| `+` `-` `0` `9` / `Ctrl`+wheel | Zoom in, out, fit width, fit page |
 | `R` / `Shift+R` | Rotate the page right / left |
 | `Alt+Up` / `Alt+Down` | Move the page up / down |
 | `Ctrl+I` | Insert a PDF after this page |
 | `Ctrl+Del` | Delete this page |
 | `B` | Show or hide thumbnails (right-click one for page operations) |
+| `U` | Updates |
 | `?` | Show every shortcut |
 | `Q` | Quit (asks first when there are unsaved changes) |
 

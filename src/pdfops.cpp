@@ -431,7 +431,7 @@ QJsonArray annotations(Poppler::Document *doc, int pageIndex)
     return out;
 }
 
-Result addHighlight(Poppler::Document *doc, int pageIndex, const QRectF &rect, const QString &color)
+Result addHighlight(Poppler::Document *doc, int pageIndex, const QRectF &rect, const QString &color, const QString &kind)
 {
     Result error;
     auto page = pageAt(doc, pageIndex, &error);
@@ -480,7 +480,10 @@ Result addHighlight(Poppler::Document *doc, int pageIndex, const QRectF &rect, c
         quads << quad;
         bounds = bounds.united(line);
     }
-    highlight->setHighlightType(Poppler::HighlightAnnotation::Highlight);
+    highlight->setHighlightType(kind == "underline"   ? Poppler::HighlightAnnotation::Underline
+                                : kind == "strikeout" ? Poppler::HighlightAnnotation::StrikeOut
+                                : kind == "squiggly"  ? Poppler::HighlightAnnotation::Squiggly
+                                                      : Poppler::HighlightAnnotation::Highlight);
     highlight->setHighlightQuads(quads);
     highlight->setBoundary(bounds);
     highlight->setAuthor(authorName());
@@ -507,7 +510,8 @@ Result addNote(Poppler::Document *doc, int pageIndex, const QPointF &at, const Q
     return {};
 }
 
-Result addFreeText(Poppler::Document *doc, int pageIndex, const QRectF &rect, const QString &text, const QString &color)
+Result addFreeText(Poppler::Document *doc, int pageIndex, const QRectF &rect, const QString &text, const QString &color,
+                   double fontSize)
 {
     Result error;
     auto page = pageAt(doc, pageIndex, &error);
@@ -516,7 +520,7 @@ Result addFreeText(Poppler::Document *doc, int pageIndex, const QRectF &rect, co
     auto box = std::make_unique<Poppler::TextAnnotation>(Poppler::TextAnnotation::InPlace);
     box->setBoundary(rect.normalized());
     box->setContents(text);
-    box->setTextFont(QFont("Helvetica", 12));
+    box->setTextFont(QFont("Helvetica", qRound(qBound(6.0, fontSize, 72.0))));
     box->setTextColor(QColor(color));
     box->setAuthor(authorName());
     // A free-text box has no fill or border, so it reads like typed text.
@@ -528,7 +532,8 @@ Result addFreeText(Poppler::Document *doc, int pageIndex, const QRectF &rect, co
     return {};
 }
 
-Result addInk(Poppler::Document *doc, int pageIndex, const QList<QVector<QPointF>> &paths, const QString &color)
+Result addInk(Poppler::Document *doc, int pageIndex, const QList<QVector<QPointF>> &paths, const QString &color,
+              double width)
 {
     Result error;
     auto page = pageAt(doc, pageIndex, &error);
@@ -544,7 +549,7 @@ Result addInk(Poppler::Document *doc, int pageIndex, const QList<QVector<QPointF
     ink->setInkPaths(paths);
     ink->setBoundary(bounds.adjusted(-0.005, -0.005, 0.005, 0.005));
     ink->setAuthor(authorName());
-    ink->setStyle(styleWith(*ink, color, 2));
+    ink->setStyle(styleWith(*ink, color, qBound(0.5, width, 20.0)));
     page->addAnnotation(ink.get());
     return {};
 }

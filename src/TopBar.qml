@@ -3,48 +3,80 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
+// The yuzu (the app's menu), the file, the options of the current action,
+// and where you are in the document.
 Rectangle {
     id: bar
     implicitHeight: 48
     color: "#151518"
 
-    // Tiled next to other windows the bar gets narrow; drop the extras
-    // before anything important is pushed off the edge.
     readonly property bool compact: width < 980
     readonly property bool tight: width < 720
 
-    function focusSearch() { searchField.forceActiveFocus(); searchField.selectAll() }
+    function focusSearch() { options.focusSearch() }
+    function openMenu() { menu.popup(menuButton, 0, menuButton.height) }
 
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#26262b" }
 
-    component ToolChip: Button {
-        id: chip
-        property string tool
-        property string key
-        flat: true
-        checkable: false
-        highlighted: win.tool === tool
-        text: label
-        property string label
-        font.pixelSize: bar.tight ? 12 : 13
-        Material.roundedScale: theme.radius
-        leftPadding: bar.compact ? 6 : 10
-        rightPadding: bar.compact ? 6 : 10
-        onClicked: win.setTool(tool)
-        ToolTip.visible: hovered
-        ToolTip.delay: 500
-        ToolTip.text: qsTr("%1 (%2)").arg(label).arg(key)
-    }
-
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 12
         anchors.rightMargin: 12
-        spacing: 4
+        spacing: 6
+
+        // The yuzu: the app's menu.
+        ToolButton {
+            id: menuButton
+            Layout.preferredWidth: 48
+            Layout.fillHeight: true
+            onClicked: bar.openMenu()
+            background: Rectangle { color: menuButton.hovered || menu.visible ? "#202026" : "transparent" }
+            contentItem: Item {
+                Image {
+                    anchors.centerIn: parent
+                    source: "qrc:/icons/yuzu.svg"
+                    sourceSize: Qt.size(30, 30)
+                    width: 30
+                    height: 30
+                }
+                Rectangle {
+                    visible: updater.updateAvailable
+                    width: 8; height: 8; radius: 4
+                    color: theme.accent
+                    border.color: "#151518"
+                    border.width: 1.5
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.rightMargin: 6
+                    anchors.topMargin: 8
+                }
+            }
+            ToolTip.visible: hovered && !menu.visible
+            ToolTip.delay: 500
+            ToolTip.text: qsTr("Menu (F10)")
+        }
+
+        AppMenu {
+            id: menu
+            YuzuMenuItem { text: qsTr("Back"); shortcut: "Ctrl+Z"; enabled: backend.canUndo; onTriggered: backend.undo() }
+            YuzuMenuItem { text: qsTr("Forward"); shortcut: "Ctrl+Shift+Z"; enabled: backend.canRedo; onTriggered: backend.redo() }
+            MenuSeparator {}
+            YuzuMenuItem { text: qsTr("Open…"); shortcut: "Ctrl+O"; onTriggered: win.guarded(backend.chooseFile) }
+            YuzuMenuItem { text: qsTr("Save"); shortcut: "Ctrl+S"; enabled: backend.loaded; onTriggered: backend.save() }
+            YuzuMenuItem { text: qsTr("Save As…"); shortcut: "Ctrl+Shift+S"; enabled: backend.loaded; onTriggered: backend.saveAs() }
+            MenuSeparator {}
+            YuzuMenuItem {
+                text: updater.updateAvailable ? qsTr("Update… (available)") : qsTr("Update…")
+                shortcut: "U"
+                onTriggered: updateDialog.open()
+            }
+            YuzuMenuItem { text: qsTr("Keyboard shortcuts"); shortcut: "?"; onTriggered: win.helpVisible = true }
+            MenuSeparator {}
+            YuzuMenuItem { text: qsTr("Exit"); shortcut: "Q"; onTriggered: win.requestQuit() }
+        }
 
         Label {
             visible: !bar.tight
-            Layout.maximumWidth: bar.compact ? 140 : 260
+            Layout.maximumWidth: bar.compact ? 140 : 240
             elide: Text.ElideMiddle
             text: backend.fileName
             font.pixelSize: 14
@@ -59,42 +91,13 @@ Rectangle {
             HoverHandler { id: dirtyHover }
         }
 
-        Item { Layout.preferredWidth: bar.compact ? 4 : 16 }
+        Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 24; Layout.leftMargin: 6; color: "#2e2e34" }
 
-        ToolChip { tool: "select"; key: "V"; label: qsTr("Select") }
-        // Dynamic XFA pages are redrawn from the form, so annotations
-        // wouldn't stay on them.
-        ToolChip { tool: "highlight"; key: "H"; label: qsTr("Highlight"); visible: !win.dynamicXfa }
-        ToolChip { tool: "note"; key: "N"; label: qsTr("Note"); visible: !win.dynamicXfa }
-        ToolChip { tool: "draw"; key: "D"; label: qsTr("Draw"); visible: !win.dynamicXfa }
-        ToolChip { tool: "text"; key: "T"; label: qsTr("Text"); visible: !win.dynamicXfa }
-        ToolChip { tool: "sign"; key: "S"; label: qsTr("Sign") }
-
-        Item { Layout.fillWidth: true }
-
-        TextField {
-            id: searchField
-            visible: win.searchVisible
-            Layout.preferredWidth: bar.compact ? 140 : 220
-            Layout.preferredHeight: 36
-            topPadding: 0
-            bottomPadding: 0
-            placeholderText: qsTr("Find")
-            font.pixelSize: 13
-            onTextEdited: win.runSearch(text)
-            Keys.onReturnPressed: function (event) { win.stepSearch(event.modifiers & Qt.ShiftModifier ? -1 : 1) }
-            Keys.onEnterPressed: function (event) { win.stepSearch(event.modifiers & Qt.ShiftModifier ? -1 : 1) }
-            Keys.onEscapePressed: { win.searchVisible = false; win.searchHits = []; text = ""; view.forceActiveFocus() }
+        OptionsBar {
+            id: options
+            Layout.fillWidth: true
+            Layout.fillHeight: true
         }
-        Label {
-            visible: win.searchVisible && searchField.text.length > 0
-            color: "#9a9aa2"
-            font.pixelSize: 12
-            text: win.searchHits.length === 0 ? qsTr("No matches")
-                                              : qsTr("%1 of %2").arg(win.searchIndex + 1).arg(win.searchHits.length)
-        }
-
-        Item { Layout.preferredWidth: 8 }
 
         Label {
             color: "#9a9aa2"
@@ -106,46 +109,14 @@ Rectangle {
             visible: !bar.compact
             color: "#9a9aa2"
             font.pixelSize: 13
-            Layout.leftMargin: 8
+            Layout.leftMargin: 6
             text: Math.round(win.zoom * 100).toLocaleString(Qt.locale(), 'f', 0) + "%"
             property string lang: translator.language
         }
-
-        Item { Layout.preferredWidth: 8 }
-
         Button {
-            flat: true
-            text: qsTr("Signatures")
-            highlighted: win.signaturesVisible
-            visible: backend.signatures.length > 0 && !bar.compact
-            onClicked: win.signaturesVisible = !win.signaturesVisible
-            ToolTip.visible: hovered
-            ToolTip.delay: 500
-            ToolTip.text: qsTr("Signatures panel (G)")
-        }
-        Button {
-            id: updateButton
-            flat: true
-            text: qsTr("Update")
-            visible: !bar.tight
-            onClicked: updateDialog.open()
-            ToolTip.visible: hovered
-            ToolTip.delay: 500
-            ToolTip.text: updater.updateAvailable ? qsTr("Updates are available (U)") : qsTr("Check for updates (U)")
-            Rectangle {
-                visible: updater.updateAvailable
-                width: 8; height: 8; radius: 4
-                color: theme.accent
-                anchors.top: parent.top
-                anchors.right: parent.right
-                anchors.topMargin: 8
-                anchors.rightMargin: 6
-            }
-        }
-        Button {
+            visible: backend.dirty
             text: qsTr("Save")
-            enabled: backend.dirty
-            highlighted: backend.dirty
+            highlighted: true
             onClicked: backend.save()
             ToolTip.visible: hovered
             ToolTip.delay: 500

@@ -100,10 +100,13 @@ public:
     Q_INVOKABLE void setFieldChecked(int page, int id, bool checked);
     Q_INVOKABLE void setFieldChoice(int page, int id, int index);
 
-    Q_INVOKABLE void addHighlight(int page, const QRectF &rect);
-    Q_INVOKABLE void addNote(int page, const QPointF &at, const QString &text);
-    Q_INVOKABLE void addFreeText(int page, const QRectF &rect, const QString &text);
-    Q_INVOKABLE void addInk(int page, const QVariantList &strokes);
+    // Colors are "#rrggbb"; the tool options in the window pick them.
+    Q_INVOKABLE void addHighlight(int page, const QRectF &rect, const QString &color, const QString &kind);
+    Q_INVOKABLE void addNote(int page, const QPointF &at, const QString &text, const QString &color);
+    Q_INVOKABLE void addFreeText(int page, const QRectF &rect, const QString &text, const QString &color, double fontSize);
+    Q_INVOKABLE void addInk(int page, const QVariantList &strokes, const QString &color, double width);
+    // Checks every signature again (after installing a root certificate, say).
+    Q_INVOKABLE void verifySignatures();
     Q_INVOKABLE void removeAnnotation(int page, int index);
 
     Q_INVOKABLE void deletePage(int page);
@@ -128,10 +131,6 @@ public:
     // (a signature field's name) or page and rect (normalized).
     Q_INVOKABLE void sign(const QVariantMap &params);
 
-    // Highlight colors and such follow one place.
-    static constexpr const char *highlightColor = "#FFE45C";
-    static constexpr const char *noteColor = "#FFD60A";
-    static constexpr const char *inkColor = "#1F4FD8";
 
 signals:
     void documentChanged();
