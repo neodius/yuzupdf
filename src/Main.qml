@@ -220,7 +220,7 @@ ApplicationWindow {
 
                 PageThumbnails {
                     Layout.fillHeight: true
-                    Layout.preferredWidth: 168
+                    Layout.preferredWidth: win.width < 820 ? 120 : 168
                     visible: backend.loaded && win.sidebarVisible
                 }
 
@@ -233,7 +233,7 @@ ApplicationWindow {
 
                 SignaturesPanel {
                     Layout.fillHeight: true
-                    Layout.preferredWidth: 320
+                    Layout.preferredWidth: Math.min(320, win.width * 0.36)
                     visible: backend.loaded && win.signaturesVisible
                 }
             }
@@ -307,7 +307,7 @@ ApplicationWindow {
         anchors.centerIn: parent
         modal: true
         title: qsTr("Unsaved changes")
-        Label { width: 360; wrapMode: Text.Wrap; text: qsTr("%1 has changes that aren't saved.").arg(backend.fileName) }
+        Label { width: Math.min(360, win.width - 96); wrapMode: Text.Wrap; text: qsTr("%1 has changes that aren't saved.").arg(backend.fileName) }
         footer: DialogButtonBox {
             Button { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
             Button { text: qsTr("Discard"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole

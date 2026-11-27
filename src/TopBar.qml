@@ -8,6 +8,11 @@ Rectangle {
     implicitHeight: 48
     color: "#151518"
 
+    // Tiled next to other windows the bar gets narrow; drop the extras
+    // before anything important is pushed off the edge.
+    readonly property bool compact: width < 980
+    readonly property bool tight: width < 720
+
     function focusSearch() { searchField.forceActiveFocus(); searchField.selectAll() }
 
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#26262b" }
@@ -21,10 +26,10 @@ Rectangle {
         highlighted: win.tool === tool
         text: label
         property string label
-        font.pixelSize: 13
+        font.pixelSize: bar.tight ? 12 : 13
         Material.roundedScale: theme.radius
-        leftPadding: 10
-        rightPadding: 10
+        leftPadding: bar.compact ? 6 : 10
+        rightPadding: bar.compact ? 6 : 10
         onClicked: win.setTool(tool)
         ToolTip.visible: hovered
         ToolTip.delay: 500
@@ -38,7 +43,8 @@ Rectangle {
         spacing: 4
 
         Label {
-            Layout.maximumWidth: 260
+            visible: !bar.tight
+            Layout.maximumWidth: bar.compact ? 140 : 260
             elide: Text.ElideMiddle
             text: backend.fileName
             font.pixelSize: 14
@@ -53,7 +59,7 @@ Rectangle {
             HoverHandler { id: dirtyHover }
         }
 
-        Item { Layout.preferredWidth: 16 }
+        Item { Layout.preferredWidth: bar.compact ? 4 : 16 }
 
         ToolChip { tool: "select"; key: "V"; label: qsTr("Select") }
         ToolChip { tool: "highlight"; key: "H"; label: qsTr("Highlight") }
@@ -67,7 +73,7 @@ Rectangle {
         TextField {
             id: searchField
             visible: win.searchVisible
-            Layout.preferredWidth: 220
+            Layout.preferredWidth: bar.compact ? 140 : 220
             Layout.preferredHeight: 36
             topPadding: 0
             bottomPadding: 0
@@ -91,9 +97,11 @@ Rectangle {
         Label {
             color: "#9a9aa2"
             font.pixelSize: 13
-            text: qsTr("Page %1 of %2").arg(win.currentPage + 1).arg(backend.pageCount)
+            text: bar.compact ? qsTr("%1/%2").arg(win.currentPage + 1).arg(backend.pageCount)
+                              : qsTr("Page %1 of %2").arg(win.currentPage + 1).arg(backend.pageCount)
         }
         Label {
+            visible: !bar.compact
             color: "#9a9aa2"
             font.pixelSize: 13
             Layout.leftMargin: 8
@@ -107,7 +115,7 @@ Rectangle {
             flat: true
             text: qsTr("Signatures")
             highlighted: win.signaturesVisible
-            visible: backend.signatures.length > 0
+            visible: backend.signatures.length > 0 && !bar.compact
             onClicked: win.signaturesVisible = !win.signaturesVisible
             ToolTip.visible: hovered
             ToolTip.delay: 500
