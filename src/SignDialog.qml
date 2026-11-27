@@ -46,8 +46,18 @@ AppDialog {
         if (target.field) params.field = target.field
         else { params.page = target.page; params.rect = target.rect }
         settings.reason = reason.editText
+        settings.certificate = backend.certificates[certificate.currentIndex].nickname
         settings.signLocation = location.text
         backend.sign(params)
+    }
+
+    // The certificate signed with last time, while it's still on the card;
+    // otherwise YuzuPDF's pick.
+    function rememberedIndex() {
+        const list = backend.certificates
+        for (let i = 0; i < list.length; ++i)
+            if (list[i].nickname === settings.certificate) return i
+        return backend.preferredCertificate
     }
 
     readonly property bool haveCertificates: backend.certificates.length > 0
@@ -57,6 +67,7 @@ AppDialog {
         id: settings
         category: "signing"
         property string reason: ""
+        property string certificate: ""   // the nickname last signed with
         property string signLocation: ""
     }
 
@@ -78,7 +89,7 @@ AppDialog {
         target: backend
         function onCardChanged() {
             if (certificate.currentIndex < 0 || certificate.currentIndex >= backend.certificates.length)
-                certificate.currentIndex = backend.preferredCertificate
+                certificate.currentIndex = dialog.rememberedIndex()
         }
     }
 
@@ -135,7 +146,9 @@ AppDialog {
             displayText: currentIndex >= 0 && currentIndex < backend.certificates.length
                          ? describe(backend.certificates[currentIndex]) : ""
             function describe(c) {
+                // The issuer tells the ID and email certificates apart.
                 return (c.purpose.length > 0 ? c.purpose : c.commonName)
+                        + (c.issuer.length > 0 ? " · " + c.issuer : "")
                         + (c.expired ? " — " + qsTr("expired") : "")
             }
             delegate: ItemDelegate {

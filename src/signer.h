@@ -56,8 +56,9 @@ QString openscModule();
 CardStatus cardStatus();
 QList<Certificate> certificates();
 
-// Picks the certificate a CAC means for signing documents: the "Digital
-// Signature" one, not PIV Authentication or Encryption.
+// Picks the certificate to sign forms with: on a CAC the PIV Authentication
+// one (DOD ID CA), which is what DoD guidance says to sign with, rather than
+// the email "Digital Signature" one (DOD EMAIL CA).
 int preferredCertificate(const QList<Certificate> &certificates);
 
 PdfOps::Result sign(const Request &request);

@@ -34,8 +34,8 @@ edit breaks, so Acrobat doesn't warn about it.
 
 Plug in a reader, insert your card, and press **Space**. Once the PIN is accepted and the signature is in the document, Save As opens so you can keep the signed copy. YuzuPDF signs the
 next empty signature field, or lets you place a new signature by clicking
-where it goes. Pick the certificate (the *Digital Signature* one is chosen for
-you), optionally a reason and location, and enter your PIN.
+where it goes. Pick the certificate (the *PIV Authentication* one, issued by a DOD ID CA,
+is chosen for you, as DoD guidance says; YuzuPDF remembers what you pick), optionally a reason and location, and enter your PIN.
 
 What it needs, all in Omarchy or one install away:
 

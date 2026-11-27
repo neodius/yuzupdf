@@ -205,13 +205,16 @@ private slots:
     void prefersTheSignatureCertificate()
     {
         QList<Signer::Certificate> list(3);
-        list[0].purpose = "Certificate for PIV Authentication";
+        list[0].purpose = "Certificate for Digital Signature";
+        list[0].issuer = "DOD EMAIL CA-81";
         list[0].signing = true;
-        list[1].purpose = "Certificate for Digital Signature";
+        list[1].purpose = "Certificate for PIV Authentication";
+        list[1].issuer = "DOD ID CA-79";
         list[1].signing = true;
         list[2].purpose = "Certificate for Key Encipherment";
         for (auto &c : list)
             c.validTo = QDateTime::currentDateTime().addYears(1);
+        // The ID certificate, as DoD guidance says, not the email one.
         QCOMPARE(Signer::preferredCertificate(list), 1);
         list[1].validTo = QDateTime::currentDateTime().addDays(-1);
         QCOMPARE(Signer::preferredCertificate(list), 0);

@@ -388,7 +388,10 @@ int preferredCertificate(const QList<Certificate> &list)
         int score = 0;
         if (!c.expired())
             score += 8;
-        if (c.purpose.contains("Digital Signature", Qt::CaseInsensitive) || c.purpose.contains("Signature", Qt::CaseInsensitive))
+        // DoD guidance for signing forms is the identity certificate (PIV
+        // Authentication, issued by a DOD ID CA), not the email one ("Digital
+        // Signature", issued by a DOD EMAIL CA).
+        if (c.purpose.contains("PIV Authentication", Qt::CaseInsensitive) || c.issuer.contains(" ID CA", Qt::CaseInsensitive))
             score += 4;
         if (c.signing)
             score += 2;
