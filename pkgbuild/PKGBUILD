@@ -1,4 +1,4 @@
-pkgname=cacsign
+pkgname=yuzupdf
 pkgver=0.1.0
 pkgrel=4
 pkgdesc='View, fill, annotate, and CAC/PIV-sign PDFs'
@@ -17,8 +17,8 @@ build() {
 
 package() {
   cd "$startdir/.."
-  install -Dm755 build/cacsign "$pkgdir/usr/bin/cacsign"
+  install -Dm755 build/yuzupdf "$pkgdir/usr/bin/yuzupdf"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 "$startdir/cacsign.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/cacsign.svg"
-  install -Dm644 "$startdir/cacsign.desktop" "$pkgdir/usr/share/applications/cacsign.desktop"
+  install -Dm644 "$startdir/yuzupdf.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/yuzupdf.svg"
+  install -Dm644 "$startdir/yuzupdf.desktop" "$pkgdir/usr/share/applications/yuzupdf.desktop"
 }

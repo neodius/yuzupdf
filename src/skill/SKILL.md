@@ -1,20 +1,20 @@
 ---
-name: cacsign
-description: Read, fill, rearrange, verify, and CAC/PIV-sign PDF files from the command line with cacsign. Use when asked to fill a PDF form, list its fields, check or verify PDF signatures, sign a PDF with a smart card (CAC, PIV), or delete, rotate, move, or insert PDF pages.
+name: yuzupdf
+description: Read, fill, rearrange, verify, and CAC/PIV-sign PDF files from the command line with yuzupdf. Use when asked to fill a PDF form, list its fields, check or verify PDF signatures, sign a PDF with a smart card (CAC, PIV), or delete, rotate, move, or insert PDF pages.
 ---
 
-# cacsign
+# yuzupdf
 
-`cacsign` edits PDFs without a window. Every command takes `--json`, exits 0
+`yuzupdf` edits PDFs without a window. Every command takes `--json`, exits 0
 on success and 1 on failure, and writes errors to stderr. Inputs are never
 modified; results go to the OUT path, written atomically.
 
 ```sh
-cacsign info FILE --json                 # pages, version, form fields (name, kind, value, choices), signatures
-cacsign fill IN OUT "Name=Jane Doe" "Agree=yes" "State=Virginia"
-cacsign pages IN OUT --delete 2,5        # or --rotate 3:90, --move 4:1, --insert other.pdf:2 (pages are 1-based)
-cacsign verify FILE --json               # exit 1 unless every signature is valid
-cacsign certs --json                     # reader/card state and signing certificates
+yuzupdf info FILE --json                 # pages, version, form fields (name, kind, value, choices), signatures
+yuzupdf fill IN OUT "Name=Jane Doe" "Agree=yes" "State=Virginia"
+yuzupdf pages IN OUT --delete 2,5        # or --rotate 3:90, --move 4:1, --insert other.pdf:2 (pages are 1-based)
+yuzupdf verify FILE --json               # exit 1 unless every signature is valid
+yuzupdf certs --json                     # reader/card state and signing certificates
 ```
 
 - Field names are the full names `info` prints. Checkboxes take yes/no; radio
@@ -23,7 +23,7 @@ cacsign certs --json                     # reader/card state and signing certifi
   here; say so.
 - Signing needs the user's PIN, so **never sign on your own**. Ask the user to
   run it, or have them pipe the PIN in themselves:
-  `cacsign sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H]`
+  `yuzupdf sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H]`
   (the rect is in points from the page's top left). Never put a PIN in an
   argument, a file, or a log.
 - Wrong PINs lock the card after a few tries; after one failure, stop and tell
@@ -31,4 +31,4 @@ cacsign certs --json                     # reader/card state and signing certifi
 - Encrypted PDFs: add `--password-stdin` (when signing, the password is the
   second line of stdin, after the PIN).
 - For anything visual (annotating, placing a stamp by eye), open the app:
-  `cacsign open FILE`.
+  `yuzupdf open FILE`.

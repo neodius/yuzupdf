@@ -60,7 +60,7 @@ out += b"xref\n0 %d\n" % size
 out += b"0000000000 65535 f \n"
 for n in range(1, size):
     out += (b"%010d 00000 n \n" % offsets[n]) if n in offsets else b"0000000000 65535 f \n"
-out += b"trailer\n<< /Size %d /Root 1 0 R /Info << /Title (Sample leave request) /Producer (cacsign tests) >> >>\nstartxref\n%d\n%%%%EOF\n" % (size, xref)
+out += b"trailer\n<< /Size %d /Root 1 0 R /Info << /Title (Sample leave request) /Producer (yuzupdf tests) >> >>\nstartxref\n%d\n%%%%EOF\n" % (size, xref)
 open(sys.argv[1] if len(sys.argv) > 1 else "form.pdf", "wb").write(out)
 
 

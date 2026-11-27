@@ -1,4 +1,4 @@
-// cacsign — view, fill, annotate, and CAC/PIV-sign PDFs.
+// yuzupdf — view, fill, annotate, and CAC/PIV-sign PDFs.
 
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -28,8 +28,8 @@ int main(int argc, char *argv[])
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
     QGuiApplication app(argc, argv);
-    app.setApplicationName("cacsign");
-    app.setOrganizationName("cacsign");
+    app.setApplicationName("yuzupdf");
+    app.setOrganizationName("yuzupdf");
     app.setApplicationVersion("0.1.0");
 
     Translator translator;
@@ -41,10 +41,10 @@ int main(int argc, char *argv[])
     if (args.value(0) == "open")
         args.removeFirst();
 
-    // Matches the window to cacsign.desktop, so the compositor (Wayland
+    // Matches the window to yuzupdf.desktop, so the compositor (Wayland
     // app_id) and the launcher pick up the installed icon.
-    app.setDesktopFileName("cacsign");
-    app.setWindowIcon(QIcon::fromTheme("cacsign"));
+    app.setDesktopFileName("yuzupdf");
+    app.setWindowIcon(QIcon::fromTheme("yuzupdf"));
 
     QQuickStyle::setStyle("Material");
 

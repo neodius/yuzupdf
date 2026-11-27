@@ -30,7 +30,7 @@ namespace {
 
 // A smart card allows only a few wrong PINs before it locks, and NSS keeps
 // asking its password callback for as long as the callback answers. So
-// cacsign logs in to the card itself with exactly one attempt, and the
+// yuzupdf logs in to the card itself with exactly one attempt, and the
 // callback answers at most once per signing, with that already-verified PIN.
 // The one answer is for the CAC's Digital Signature key, which wants the PIN
 // again right before each signature (CKA_ALWAYS_AUTHENTICATE).
@@ -137,10 +137,10 @@ QString detailText(const Poppler::ErrorString &error)
 
 QString databaseDir()
 {
-    const QString overridden = qEnvironmentVariable("CACSIGN_NSSDB");
+    const QString overridden = qEnvironmentVariable("YUZUPDF_NSSDB");
     if (!overridden.isEmpty())
         return overridden;
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/cacsign/nssdb";
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/yuzupdf/nssdb";
 }
 
 QString openscModule()
@@ -162,7 +162,7 @@ PdfOps::Result ensureReady()
     ready = true;
 
     const QString dir = databaseDir();
-    const bool managed = qEnvironmentVariableIsEmpty("CACSIGN_NSSDB");
+    const bool managed = qEnvironmentVariableIsEmpty("YUZUPDF_NSSDB");
     if (!QFileInfo::exists(dir + "/cert9.db")) {
         QDir().mkpath(dir);
         QFile::setPermissions(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
@@ -180,11 +180,11 @@ PdfOps::Result ensureReady()
     if (managed) {
         const auto listed = run("modutil", {"-dbdir", "sql:" + dir, "-list"});
         const QString module = openscModule();
-        if (!module.isEmpty() && !listed.out.contains("cacsign-opensc"))
-            run("modutil", {"-dbdir", "sql:" + dir, "-add", "cacsign-opensc", "-libfile", module, "-force"});
+        if (!module.isEmpty() && !listed.out.contains("yuzupdf-opensc"))
+            run("modutil", {"-dbdir", "sql:" + dir, "-add", "yuzupdf-opensc", "-libfile", module, "-force"});
         const QString trust = "/usr/lib/pkcs11/p11-kit-trust.so";
-        if (QFileInfo::exists(trust) && !listed.out.contains("cacsign-trust"))
-            run("modutil", {"-dbdir", "sql:" + dir, "-add", "cacsign-trust", "-libfile", trust, "-force"});
+        if (QFileInfo::exists(trust) && !listed.out.contains("yuzupdf-trust"))
+            run("modutil", {"-dbdir", "sql:" + dir, "-add", "yuzupdf-trust", "-libfile", trust, "-force"});
     }
 
     if (!Poppler::availableCryptoSignBackends().contains(Poppler::CryptoSignBackend::NSS)) {

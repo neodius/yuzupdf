@@ -92,7 +92,7 @@ void PortalFilePicker::request(const QString &method, const QString &tag, const 
 
     // Subscribe to the Response before asking, at the request path the portal
     // will use for our token, so a fast answer can't be missed.
-    const QString token = QString("cacsign%1").arg(++m_counter);
+    const QString token = QString("yuzupdf%1").arg(++m_counter);
     const QString sender = bus.baseService().mid(1).replace('.', '_');
     const QString handle = QString("/org/freedesktop/portal/desktop/request/%1/%2").arg(sender, token);
     options.insert("handle_token", token);

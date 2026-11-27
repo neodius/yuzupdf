@@ -41,7 +41,7 @@ static QByteArray readAll(const QString &path)
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 }
 
-class CacsignTests : public QObject {
+class YuzuPdfTests : public QObject {
     Q_OBJECT
 
     QTemporaryDir m_nss;
@@ -51,7 +51,7 @@ private slots:
     void initTestCase()
     {
         // A throwaway NSS database with a self-signed "CAC" certificate
-        // stands in for the card; cacsign reads CACSIGN_NSSDB before NSS
+        // stands in for the card; yuzupdf reads YUZUPDF_NSSDB before NSS
         // starts, so this must happen first.
         if (QStandardPaths::findExecutable("certutil").isEmpty())
             return;
@@ -72,7 +72,7 @@ private slots:
                      "CN=DOE.JANE.Q.1234567890,OU=Test,O=Example", "-x", "-t", "CT,C,C", "-k", "rsa", "-g", "2048",
                      "-Z", "SHA256", "-v", "12", "--keyUsage", "digitalSignature,nonRepudiation", "-z",
                      noise.fileName()}));
-        qputenv("CACSIGN_NSSDB", db.toUtf8());
+        qputenv("YUZUPDF_NSSDB", db.toUtf8());
         m_canSign = Signer::ensureReady().ok;
     }
 
@@ -493,5 +493,5 @@ private:
     }
 };
 
-QTEST_MAIN(CacsignTests)
-#include "cacsign_tests.moc"
+QTEST_MAIN(YuzuPdfTests)
+#include "yuzupdf_tests.moc"

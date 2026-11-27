@@ -10,7 +10,7 @@ ApplicationWindow {
     minimumWidth: 720
     minimumHeight: 500
     visible: true
-    title: backend.loaded ? (backend.dirty ? "• " : "") + backend.fileName + " — Cacsign" : "Cacsign"
+    title: backend.loaded ? (backend.dirty ? "• " : "") + backend.fileName + " — YuzuPDF" : "YuzuPDF"
     color: "#0e0e10"
 
     Material.theme: Material.Dark

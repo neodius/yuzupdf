@@ -11,7 +11,7 @@ Item {
 
         Label {
             Layout.alignment: Qt.AlignHCenter
-            text: "Cacsign"
+            text: "YuzuPDF"
             font.pixelSize: 30
             font.weight: Font.DemiBold
         }

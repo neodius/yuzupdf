@@ -247,7 +247,7 @@ XfaEngine::~XfaEngine()
 
 QString XfaEngine::version()
 {
-    return QStringLiteral(CACSIGN_PDFIUM_VERSION);
+    return QStringLiteral(YUZUPDF_PDFIUM_VERSION);
 }
 
 bool XfaEngine::open(const QString &path, const QByteArray &password, QString *error)

@@ -304,7 +304,7 @@ void Backend::unlock(const QString &password)
     check.reset();
 
     // Work on a private copy; the original stays exactly as it was.
-    auto work = std::make_unique<QTemporaryDir>(QDir::tempPath() + "/cacsign-XXXXXX");
+    auto work = std::make_unique<QTemporaryDir>(QDir::tempPath() + "/yuzupdf-XXXXXX");
     if (!work->isValid()) {
         emit errorOccurred(tr("A working folder could not be made in %1.").arg(QDir::tempPath()));
         return;

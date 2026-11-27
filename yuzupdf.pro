@@ -2,7 +2,7 @@ QT += core gui qml quick quickcontrols2 dbus concurrent xml
 
 CONFIG += c++20 release link_pkgconfig
 PKGCONFIG += poppler-qt6 poppler nss
-TARGET = cacsign
+TARGET = yuzupdf
 TEMPLATE = app
 
 HEADERS += \
