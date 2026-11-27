@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QMutex>
+#include <QSet>
 #include <QObject>
 #include <QProcess>
 #include <QRegularExpression>
@@ -12,14 +13,25 @@
 #include <poppler-form.h>
 #include <poppler-qt6.h>
 
+// NSS has struct members named "slots", which Qt defines away.
+#pragma push_macro("slots")
+#undef slots
+#include <cert.h>
+#include <nss.h>
+#include <pk11pub.h>
+#include <secmod.h>
+#include <prerror.h>
+#include <secerr.h>
+#pragma pop_macro("slots")
+
 namespace Signer {
 
 namespace {
 
-// NSS asks for the token PIN through a callback as well as taking it from
-// the signature data; both read the PIN for the signing in progress.
-QMutex pinMutex;
-QByteArray pendingPin;
+// A smart card allows only a few wrong PINs before it locks, and NSS keeps
+// asking its password callback for as long as the callback answers. So the
+// callback never answers: cacsign logs in to the card itself, exactly once
+// per signing, before Poppler touches the key.
 
 struct ProcessResult {
     bool started = false;
@@ -164,10 +176,7 @@ PdfOps::Result ensureReady()
     }
     Poppler::setActiveCryptoSignBackend(Poppler::CryptoSignBackend::NSS);
     Poppler::setNSSDir(dir);
-    Poppler::setNSSPasswordCallback([](const char *) -> char * {
-        QMutexLocker lock(&pinMutex);
-        return pendingPin.isEmpty() ? nullptr : strdup(pendingPin.constData());
-    });
+    Poppler::setNSSPasswordCallback([](const char *) -> char * { return nullptr; });
     return outcome;
 }
 
@@ -235,8 +244,111 @@ QList<Certificate> certificates()
         c.onCard = info.keyLocation() == Poppler::CertificateInfo::KeyLocation::HardwareToken;
         list << c;
     }
+
+    // Poppler only lists certificates whose private key it can see, and a
+    // card shows its keys only after the PIN. The certificates themselves
+    // are public, so read them from each card directly. (The call above has
+    // already started NSS.)
+    if (!NSS_IsInitialized())
+        return list;
+    QSet<QString> seen;
+    for (const auto &c : list)
+        seen.insert(c.nickname);
+    PK11SlotList *tokens = PK11_GetAllTokens(CKM_INVALID_MECHANISM, PR_FALSE, PR_FALSE, nullptr);
+    for (PK11SlotListElement *e = tokens ? tokens->head : nullptr; e; e = e->next) {
+        if (PK11_IsInternal(e->slot) || !PK11_IsPresent(e->slot))
+            continue;
+        // The system trust store is a token too; it holds CAs, not yours.
+        const SECMODModule *module = PK11_GetModule(e->slot);
+        if (module && module->dllName && QByteArray(module->dllName).contains("p11-kit-trust"))
+            continue;
+        CERTCertList *certs = PK11_ListCertsInSlot(e->slot);
+        for (CERTCertListNode *n = certs ? CERT_LIST_HEAD(certs) : nullptr; certs && !CERT_LIST_END(n, certs);
+             n = CERT_LIST_NEXT(n)) {
+            CERTCertificate *cert = n->cert;
+            const QString nickname = QString::fromUtf8(cert->nickname ? cert->nickname : "");
+            if (nickname.isEmpty() || seen.contains(nickname) || CERT_IsCACert(cert, nullptr))
+                continue;
+            // The Card Authentication key works without a PIN, for doors and
+            // readers; it isn't meant to sign documents.
+            if (nickname.section(':', -1).contains("Card Authentication", Qt::CaseInsensitive))
+                continue;
+            // Key Management certificates encrypt; they can't sign.
+            const bool signing = !cert->keyUsagePresent ||
+                                 (cert->keyUsage & (KU_DIGITAL_SIGNATURE | KU_NON_REPUDIATION));
+            if (!signing)
+                continue;
+            seen.insert(nickname);
+            Certificate c;
+            c.nickname = nickname;
+            auto take = [](char *text) {
+                const QString value = QString::fromUtf8(text ? text : "");
+                PORT_Free(text);
+                return value;
+            };
+            c.commonName = take(CERT_GetCommonName(&cert->subject));
+            c.issuer = take(CERT_GetCommonName(&cert->issuer));
+            c.email = QString::fromUtf8(CERT_GetFirstEmailAddress(cert) ? CERT_GetFirstEmailAddress(cert) : "");
+            c.purpose = nickname.section(':', -1);
+            PRTime from = 0, to = 0;
+            if (CERT_GetCertTimes(cert, &from, &to) == SECSuccess) {
+                c.validFrom = QDateTime::fromMSecsSinceEpoch(from / 1000);
+                c.validTo = QDateTime::fromMSecsSinceEpoch(to / 1000);
+            }
+            c.signing = true;
+            c.onCard = true;
+            list << c;
+        }
+        if (certs)
+            CERT_DestroyCertList(certs);
+    }
+    if (tokens)
+        PK11_FreeSlotList(tokens);
     return list;
 }
+
+namespace {
+
+// Logs in to the card that holds the certificate with one PIN attempt,
+// never more, and logs out again when the signing is over.
+struct CardLogin {
+    PK11SlotInfo *slot = nullptr;
+    ~CardLogin()
+    {
+        if (slot) {
+            PK11_Logout(slot);
+            PK11_FreeSlot(slot);
+        }
+    }
+
+    PdfOps::Result login(const QString &nickname, const QString &pin)
+    {
+        if (!nickname.contains(':'))
+            return {}; // a certificate in the database itself, no card
+        const QByteArray token = nickname.section(':', 0, -2).toUtf8();
+        slot = PK11_FindSlotByName(token.constData());
+        if (!slot || PK11_IsInternal(slot) || !PK11_NeedLogin(slot) || PK11_IsLoggedIn(slot, nullptr))
+            return {};
+        if (pin.isEmpty())
+            return PdfOps::Result::failure(QObject::tr("Enter your card PIN."), "bad-pin");
+        QByteArray secret = pin.toUtf8();
+        const SECStatus status = PK11_CheckUserPassword(slot, secret.constData());
+        secret.fill('\0');
+        if (status == SECSuccess)
+            return {};
+        const PRErrorCode code = PORT_GetError();
+        PK11_FreeSlot(slot);
+        slot = nullptr;
+        if (code == SEC_ERROR_LOCKED_PASSWORD)
+            return PdfOps::Result::failure(QObject::tr("Your card's PIN is locked after too many wrong tries. Your security office (or a RAPIDS/ID card office) can reset it."), "locked");
+        if (code == SEC_ERROR_BAD_PASSWORD)
+            return PdfOps::Result::failure(QObject::tr("Wrong PIN. Cards lock after a few wrong tries, so check it before trying again."), "bad-pin");
+        return PdfOps::Result::failure(QObject::tr("The card didn't accept the login (%1). Is it still inserted?")
+                                           .arg(QString::fromUtf8(PR_ErrorToName(code))), "sign");
+    }
+};
+
+} // namespace
 
 int preferredCertificate(const QList<Certificate> &list)
 {
@@ -273,7 +385,7 @@ PdfOps::Result sign(const Request &request)
 
     Poppler::PDFConverter::NewSignatureData data;
     data.setCertNickname(request.nickname);
-    data.setPassword(request.pin);
+    // The PIN never goes to Poppler, which could retry it; see CardLogin.
     data.setReason(request.reason);
     data.setLocation(request.location);
     data.setSignatureLeftText(request.leftText);
@@ -292,15 +404,10 @@ PdfOps::Result sign(const Request &request)
     // reader verifies.
     data.setRequestedSignatureType(Poppler::SMimeSignatureType::adbe_pkcs7_detached);
 
-    {
-        QMutexLocker lock(&pinMutex);
-        pendingPin = request.pin.toUtf8();
-    }
-    auto clearPin = qScopeGuard([] {
-        QMutexLocker lock(&pinMutex);
-        pendingPin.fill('\0');
-        pendingPin.clear();
-    });
+    CardLogin card;
+    const auto loggedIn = card.login(request.nickname, request.pin);
+    if (!loggedIn.ok)
+        return loggedIn;
 
     if (!request.field.isEmpty()) {
         for (int i = 0; i < doc->numPages(); ++i) {

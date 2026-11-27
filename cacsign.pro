@@ -1,7 +1,7 @@
 QT += core gui qml quick quickcontrols2 dbus concurrent
 
 CONFIG += c++17 release link_pkgconfig
-PKGCONFIG += poppler-qt6
+PKGCONFIG += poppler-qt6 nss
 TARGET = cacsign
 TEMPLATE = app
 

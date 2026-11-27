@@ -183,7 +183,7 @@ AppDialog {
             enabled: dialog.haveCertificates && !backend.busy
             echoMode: TextInput.Password
             inputMethodHints: Qt.ImhDigitsOnly | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-            maximumLength: 16
+            maximumLength: 8 // PIV PINs are 4 to 8 digits
             placeholderText: qsTr("Card PIN")
             onAccepted: dialog.submit()
         }
