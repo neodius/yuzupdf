@@ -1,0 +1,184 @@
+#!/bin/sh
+# Brings YuzuPDF up to date and reinstalls it:
+#   1. pulls new commits from GitHub (your own changes stay; it never merges),
+#   2. moves the bundled PDFium to its newest release, checksum-verified,
+#   3. rebuilds against the Poppler, Qt, NSS, and OpenSC installed now,
+#   4. runs the tests and stops if any fail (a new PDFium is rolled back),
+#   5. packages and installs it (asks for your password).
+#
+#   bin/update            do all of it
+#   bin/update --check    only report what's out of date (exit 0 current, 10 not)
+#   bin/update --no-pull  skip GitHub (build what's checked out)
+#   bin/update --no-install  stop after packaging
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$ROOT"
+CHECK=0
+PULL=1
+INSTALL=1
+for arg in "$@"; do
+  case "$arg" in
+    --check) CHECK=1 ;;
+    --no-pull) PULL=0 ;;
+    --no-install) INSTALL=0 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "Unknown option $arg" >&2; exit 2 ;;
+  esac
+done
+
+say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
+note() { printf '    %s\n' "$*"; }
+
+# git through gh, so a broken credential helper in the global config
+# doesn't stop the pull.
+git_remote() {
+  if command -v gh >/dev/null 2>&1; then
+    git -c credential.helper= -c "credential.helper=!$(command -v gh) auth git-credential" "$@"
+  else
+    git "$@"
+  fi
+}
+
+STALE=0
+LOGS="${XDG_CACHE_HOME:-$HOME/.cache}/yuzupdf"
+mkdir -p "$LOGS"
+
+# --- 1. YuzuPDF itself --------------------------------------------------
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+if [ "$PULL" = 1 ] && git remote get-url origin >/dev/null 2>&1; then
+  say "Checking GitHub for YuzuPDF changes ($BRANCH)"
+  if git_remote fetch -q origin "$BRANCH"; then
+    BEHIND="$(git rev-list --count "HEAD..origin/$BRANCH")"
+    AHEAD="$(git rev-list --count "origin/$BRANCH..HEAD")"
+    if [ "$BEHIND" -gt 0 ]; then
+      STALE=1
+      note "$BEHIND new commit(s) on GitHub"
+      if [ "$CHECK" = 0 ]; then
+        if [ "$AHEAD" -gt 0 ]; then
+          echo "Your $BRANCH has $AHEAD commit(s) GitHub doesn't; merge or rebase them yourself, then run this again." >&2
+          exit 1
+        fi
+        git merge -q --ff-only "origin/$BRANCH"
+        note "pulled"
+      fi
+    else
+      note "up to date"
+    fi
+  else
+    note "couldn't reach GitHub; building what's here"
+  fi
+fi
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  note "your uncommitted changes are included in the build"
+fi
+
+# --- 2. PDFium ----------------------------------------------------------
+say "Checking for a newer PDFium"
+PIN_TAG="$(bin/pdfium-pin tag)"
+ASSET="$(bin/pdfium-pin asset)"
+LATEST="$(curl -fsSL https://api.github.com/repos/bblanchon/pdfium-binaries/releases/latest || true)"
+NEW_TAG="$(printf '%s' "$LATEST" | python3 -I -c 'import json,sys
+try: print(json.load(sys.stdin)["tag_name"])
+except Exception: pass')"
+NEW_SHA="$(printf '%s' "$LATEST" | python3 -I -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+    print(next(a["digest"].split(":", 1)[1] for a in d["assets"] if a["name"] == sys.argv[1] and a.get("digest", "").startswith("sha256:")))
+except Exception: pass' "$ASSET")"
+OLD_PIN="$(cat deps/pdfium.json)"
+PDFIUM_BUMPED=0
+if [ -z "$NEW_TAG" ] || [ -z "$NEW_SHA" ]; then
+  note "couldn't read the latest release; keeping $PIN_TAG"
+elif [ "$NEW_TAG" = "$PIN_TAG" ]; then
+  note "$PIN_TAG is the newest"
+else
+  STALE=1
+  note "$PIN_TAG -> $NEW_TAG"
+  if [ "$CHECK" = 0 ]; then
+    python3 -I - "$NEW_TAG" "$NEW_SHA" <<'EOF'
+import json, sys
+path = "deps/pdfium.json"
+pin = json.load(open(path))
+pin["tag"], pin["sha256"] = sys.argv[1], sys.argv[2]
+open(path, "w").write(json.dumps(pin, indent=2) + "\n")
+EOF
+    PDFIUM_BUMPED=1
+  fi
+fi
+
+# --- 3. System libraries --------------------------------------------------
+say "Checking the system libraries YuzuPDF was built against"
+# Older builds don't know update-check (and would open a window for it),
+# so ask only one whose --version reports what it was built with.
+if command -v yuzupdf >/dev/null 2>&1 && ! yuzupdf --version 2>/dev/null | grep -q "Built with"; then
+  STALE=1
+  note "the installed YuzuPDF predates update checks"
+elif command -v yuzupdf >/dev/null 2>&1; then
+  if yuzupdf update-check --libraries-only >/dev/null 2>&1; then
+    note "unchanged since the installed build"
+  else
+    STALE=1
+    yuzupdf update-check --libraries-only 2>/dev/null | sed 's/^/    /' || true
+  fi
+else
+  STALE=1
+  note "YuzuPDF isn't installed yet"
+fi
+
+if [ "$CHECK" = 1 ]; then
+  [ "$STALE" = 1 ] && { echo "Updates are available; run bin/update."; exit 10; }
+  echo "YuzuPDF is up to date."
+  exit 0
+fi
+
+# --- 4. Build and test --------------------------------------------------
+rollback() {
+  if [ "$PDFIUM_BUMPED" = 1 ]; then
+    printf '%s\n' "$OLD_PIN" > deps/pdfium.json
+    echo "Rolled PDFium back to $PIN_TAG; the new release isn't used." >&2
+  fi
+}
+say "Building"
+rm -rf build
+if ! bin/build >$LOGS/build.log 2>&1; then
+  tail -30 $LOGS/build.log >&2
+  rollback
+  echo "The build failed (full log: $LOGS/build.log)." >&2
+  exit 1
+fi
+say "Testing"
+if ! bin/test >$LOGS/test.log 2>&1; then
+  grep -E "^(FAIL|Totals)|Loc:" $LOGS/test.log >&2 || tail -30 $LOGS/test.log >&2
+  rollback
+  if [ "$PDFIUM_BUMPED" = 1 ]; then
+    rm -rf build
+    bin/build >/dev/null 2>&1 || true
+  fi
+  echo "Tests failed, so nothing was installed (full log: $LOGS/test.log)." >&2
+  exit 1
+fi
+grep -E "^Totals" $LOGS/test.log | sed 's/^/    /'
+
+if [ "$PDFIUM_BUMPED" = 1 ]; then
+  git add deps/pdfium.json
+  git commit -q -m "Update PDFium to $NEW_TAG"
+  note "committed the new PDFium pin"
+  if git_remote push -q origin "$BRANCH" 2>/dev/null; then
+    note "pushed to GitHub"
+  fi
+fi
+
+# --- 5. Package and install --------------------------------------------
+say "Packaging"
+cd pkgbuild
+rm -f ./*.pkg.tar.zst
+makepkg -f >$LOGS/package.log 2>&1 || { tail -20 $LOGS/package.log >&2; exit 1; }
+PKG="$(ls -1 yuzupdf-[0-9]*.pkg.tar.zst | grep -v debug | head -1)"
+if [ "$INSTALL" = 0 ]; then
+  say "Built $PWD/$PKG (not installed)"
+  exit 0
+fi
+say "Installing $PKG"
+sudo pacman -U --noconfirm "$PWD/$PKG"
+say "YuzuPDF is up to date. Restart it to use the new build."

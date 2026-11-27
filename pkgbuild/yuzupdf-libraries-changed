@@ -1,0 +1,16 @@
+#!/bin/sh
+# Run by pacman (as root) after Poppler, NSS, or Qt is upgraded: a desktop
+# notification for each logged-in user, pointing at the Update button.
+changed="$(cat | tr '\n' ' ' | sed 's/ $//')"
+[ -n "$changed" ] || exit 0
+command -v notify-send >/dev/null 2>&1 || exit 0
+for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
+  user="$(id -nu "$uid" 2>/dev/null)" || continue
+  bus="/run/user/$uid/bus"
+  [ -S "$bus" ] || continue
+  runuser -u "$user" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" \
+    notify-send --app-name=YuzuPDF --icon=yuzupdf \
+    "YuzuPDF needs a rebuild" \
+    "$changed changed. Click Update in YuzuPDF, or run bin/update." >/dev/null 2>&1 &
+done
+exit 0

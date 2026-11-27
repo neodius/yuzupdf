@@ -1,0 +1,13 @@
+post_install() {
+  # The daily update check, for every user from their next login.
+  systemctl --global enable yuzupdf-update-check.timer >/dev/null 2>&1 || true
+  echo "  YuzuPDF checks for updates daily; start it now with: systemctl --user start yuzupdf-update-check.timer"
+}
+
+post_upgrade() {
+  systemctl --global enable yuzupdf-update-check.timer >/dev/null 2>&1 || true
+}
+
+pre_remove() {
+  systemctl --global disable yuzupdf-update-check.timer >/dev/null 2>&1 || true
+}

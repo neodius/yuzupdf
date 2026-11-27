@@ -14,8 +14,10 @@ PDFIUM_TAG = $$system($$PWD/bin/pdfium-pin tag)
 BUILT_POPPLER = $$system(pkg-config --modversion poppler)
 BUILT_NSS = $$system(pkg-config --modversion nss)
 BUILT_QT = $$[QT_VERSION]
-BUILT_COMMIT = $$system(git -C $$PWD rev-parse --short HEAD 2>/dev/null)
-DEFINES += YUZUPDF_PDFIUM_VERSION=\\\"$$PDFIUM_TAG\\\" \
+BUILT_COMMIT = $$system(git -C $$PWD describe --always --dirty --match=no-tags-wanted 2>/dev/null)
+YUZUPDF_VERSION = $$cat($$PWD/VERSION)
+DEFINES += YUZUPDF_VERSION=\\\"$$YUZUPDF_VERSION\\\" \
+           YUZUPDF_PDFIUM_VERSION=\\\"$$PDFIUM_TAG\\\" \
            YUZUPDF_BUILT_POPPLER=\\\"$$BUILT_POPPLER\\\" \
            YUZUPDF_BUILT_NSS=\\\"$$BUILT_NSS\\\" \
            YUZUPDF_BUILT_QT=\\\"$$BUILT_QT\\\" \

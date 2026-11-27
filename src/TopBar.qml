@@ -124,6 +124,25 @@ Rectangle {
             ToolTip.text: qsTr("Signatures panel (G)")
         }
         Button {
+            id: updateButton
+            flat: true
+            text: qsTr("Update")
+            visible: !bar.tight
+            onClicked: updateDialog.open()
+            ToolTip.visible: hovered
+            ToolTip.delay: 500
+            ToolTip.text: updater.updateAvailable ? qsTr("Updates are available (U)") : qsTr("Check for updates (U)")
+            Rectangle {
+                visible: updater.updateAvailable
+                width: 8; height: 8; radius: 4
+                color: theme.accent
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.topMargin: 8
+                anchors.rightMargin: 6
+            }
+        }
+        Button {
             text: qsTr("Save")
             enabled: backend.dirty
             highlighted: backend.dirty

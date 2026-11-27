@@ -1,5 +1,5 @@
 pkgname=yuzupdf
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc='View, fill, annotate, and CAC/PIV-sign PDFs'
 arch=('x86_64' 'aarch64')
@@ -10,8 +10,16 @@ makedepends=('gcc' 'make' 'curl' 'python')
 # The app was called cacsign before it was YuzuPDF.
 conflicts=('cacsign')
 replaces=('cacsign')
+install=yuzupdf.install
 source=()
 sha256sums=()
+
+# VERSION plus the commit it was built from (0.4.0.r42.g9282a3b), so every
+# rebuild bin/update makes installs as a newer package.
+pkgver() {
+  cd "$startdir/.."
+  printf '%s.r%s.g%s' "$(cat VERSION)" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
 
 build() {
   cd "$startdir/.."
@@ -29,4 +37,10 @@ package() {
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$startdir/yuzupdf.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/yuzupdf.svg"
   install -Dm644 "$startdir/yuzupdf.desktop" "$pkgdir/usr/share/applications/yuzupdf.desktop"
+  # Update notifications: a pacman hook for library upgrades, and a daily
+  # user timer for new PDFium releases and commits on GitHub.
+  install -Dm644 "$startdir/yuzupdf-libraries.hook" "$pkgdir/usr/share/libalpm/hooks/yuzupdf-libraries.hook"
+  install -Dm755 "$startdir/yuzupdf-libraries-changed" "$pkgdir/usr/lib/yuzupdf/libraries-changed"
+  install -Dm644 "$startdir/yuzupdf-update-check.service" "$pkgdir/usr/lib/systemd/user/yuzupdf-update-check.service"
+  install -Dm644 "$startdir/yuzupdf-update-check.timer" "$pkgdir/usr/lib/systemd/user/yuzupdf-update-check.timer"
 }

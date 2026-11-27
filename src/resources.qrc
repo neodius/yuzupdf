@@ -14,6 +14,7 @@
         <file alias="TextEntryDialog.qml">TextEntryDialog.qml</file>
         <file alias="Toaster.qml">Toaster.qml</file>
         <file alias="TopBar.qml">TopBar.qml</file>
+        <file alias="UpdateDialog.qml">UpdateDialog.qml</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="skill/SKILL.md">skill/SKILL.md</file>
     </qresource>

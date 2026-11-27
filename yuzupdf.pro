@@ -17,7 +17,9 @@ HEADERS += \
     src/translator.h \
     src/xfa.h \
     src/xfaengine.h \
-    src/xfapageprovider.h
+    src/xfapageprovider.h \
+    src/updater.h \
+    src/appsetup.h
 
 SOURCES += \
     src/main.cpp \
@@ -30,7 +32,9 @@ SOURCES += \
     src/theme.cpp \
     src/translator.cpp \
     src/xfa.cpp \
-    src/xfaengine.cpp
+    src/xfaengine.cpp \
+    src/updater.cpp \
+    src/appsetup.cpp
 
 RESOURCES += src/resources.qrc
 

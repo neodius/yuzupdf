@@ -18,6 +18,8 @@
 #include "translator.h"
 #include "xfa.h"
 #include "xfaengine.h"
+#include "appsetup.h"
+#include <QQmlApplicationEngine>
 
 // Answers every dialog with a preset path, so the backend's open, save, and
 // insert paths run without a portal.
@@ -367,6 +369,17 @@ private slots:
         QVERIFY2(clean.contains("<Name>Doe, Jane Q</Name>") && clean.contains("<Agree>0</Agree>"), qPrintable(clean));
         // Appended, so the original bytes (and any signature over them) stay.
         QVERIFY(readAll(out).startsWith(readAll(FIXTURE_DIR "/xfa-dynamic.pdf")));
+    }
+
+    void registersBothPageSources()
+    {
+        FakePicker picker;
+        auto *renderer = new PageRenderer;
+        Backend backend(&picker, renderer);
+        QQmlApplicationEngine engine;
+        registerPageProviders(engine, backend, renderer);
+        QVERIFY(engine.imageProvider("page"));
+        QVERIFY(engine.imageProvider("xfa")); // dynamic XFA pages
     }
 
     void backendDrivesDynamicXfa()

@@ -35,5 +35,12 @@ Item {
             font.pixelSize: 12
             text: qsTr("Ctrl+O or Space, or drop a PDF here. Press ? for shortcuts.")
         }
+        Button {
+            Layout.alignment: Qt.AlignHCenter
+            flat: true
+            text: updater.updateAvailable ? qsTr("Updates are available") : qsTr("Check for updates")
+            highlighted: updater.updateAvailable
+            onClicked: updateDialog.open()
+        }
     }
 }

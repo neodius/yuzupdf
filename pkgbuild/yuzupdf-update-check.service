@@ -1,0 +1,8 @@
+[Unit]
+Description=Check whether YuzuPDF is up to date
+
+[Service]
+Type=oneshot
+# Exit 10 means "updates available", which isn't a failure.
+SuccessExitStatus=10
+ExecStart=/usr/bin/yuzupdf update-check --notify

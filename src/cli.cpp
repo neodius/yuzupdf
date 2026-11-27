@@ -18,12 +18,15 @@
 #include "pdfops.h"
 #include "signer.h"
 #include "xfa.h"
+#include "updater.h"
+#include <QProcess>
+#include <QStandardPaths>
 
 namespace Cli {
 
 namespace {
 
-const QStringList commands{"info", "verify", "fill", "certs", "sign", "pages", "skill", "help", "--help", "-h", "--version"};
+const QStringList commands{"info", "verify", "fill", "certs", "sign", "pages", "skill", "update-check", "help", "--help", "-h", "--version"};
 
 struct Args {
     QStringList positional;
@@ -119,6 +122,7 @@ QString usage()
         "  yuzupdf sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H | --invisible]\n"
         "                     [--cert NICKNAME] [--reason TEXT] [--location TEXT]\n"
         "  yuzupdf skill install               install the agent skill for these commands\n"
+        "  yuzupdf update-check [--notify]     is this build current? (exit 10 when not; bin/update fixes it)\n"
         "\n"
         "Pages are 1-based. --rect is in points from the top-left corner of the page.\n"
         "Add --password-stdin to read an encrypted PDF's password from stdin (after the PIN when signing).\n"
@@ -385,6 +389,51 @@ int sign(const Args &args)
                    QString("Signed as %1; wrote %2").arg(list[chosen].commonName, args.positional[2]));
 }
 
+int updateCheck(const Args &args)
+{
+    QList<Updater::Item> items;
+    if (!args.has("--libraries-only")) {
+        items << Updater::checkSource();
+        items << Updater::checkPdfium();
+    }
+    items << Updater::checkLibraries();
+
+    bool stale = false;
+    QJsonArray array;
+    QString text;
+    QStringList staleNames;
+    for (const auto &item : items) {
+        stale = stale || item.stale;
+        if (item.stale)
+            staleNames << item.name;
+        array.append(QJsonObject{{"name", item.name}, {"built", item.built}, {"current", item.current},
+                                 {"stale", item.stale}, {"note", item.note}});
+        text += QString("%1 %2: built %3, now %4. %5\n")
+                    .arg(item.stale ? "!" : " ", item.name, item.built, item.current.isEmpty() ? "?" : item.current, item.note);
+    }
+
+    // For the daily timer: a desktop notification whose button opens
+    // bin/update in a terminal.
+    if (args.has("--notify") && stale && !QStandardPaths::findExecutable("notify-send").isEmpty()) {
+        QProcess notify;
+        notify.start("notify-send", {"--app-name=YuzuPDF", "--icon=yuzupdf", "--action=update=Update now", "--wait",
+                                     "YuzuPDF updates are available",
+                                     QString("%1. Click Update in YuzuPDF or run bin/update.").arg(staleNames.join(", "))});
+        notify.waitForFinished(-1);
+        if (QString::fromUtf8(notify.readAllStandardOutput()).trimmed() == "update") {
+            Updater updater;
+            updater.runUpdate();
+        }
+    }
+
+    if (args.json)
+        out() << QJsonDocument(QJsonObject{{"ok", !stale}, {"stale", stale}, {"items", array}}).toJson();
+    else
+        out() << text << (stale ? "Updates are available; run bin/update.\n" : "YuzuPDF is up to date.\n");
+    out().flush();
+    return stale ? 10 : 0;
+}
+
 int skill(const Args &args)
 {
     if (args.positional.value(1) != "install")
@@ -412,7 +461,7 @@ int run(const QStringList &raw)
     const Args args = parse(raw);
     const QString command = raw.first();
     if (command == "--version") {
-        out() << "yuzupdf " << QCoreApplication::applicationVersion() << "\n";
+        out() << Updater::versionText() << "\n";
         return 0;
     }
     if (command == "help" || command == "--help" || command == "-h") {
@@ -426,6 +475,7 @@ int run(const QStringList &raw)
     if (command == "certs") return certs(args);
     if (command == "sign") return sign(args);
     if (command == "skill") return skill(args);
+    if (command == "update-check") return updateCheck(args);
     return fail(args, "unknown command " + command);
 }
 

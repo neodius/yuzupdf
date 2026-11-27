@@ -35,7 +35,7 @@ ApplicationWindow {
     property var afterSave: null
     property int xfaPage: 0              // the dynamic XFA page last clicked         // what to do once a save asked for by the discard dialog lands
 
-    readonly property bool modalOpen: signDialog.visible || passwordDialog.visible || textDialog.visible
+    readonly property bool modalOpen: signDialog.visible || passwordDialog.visible || textDialog.visible || updateDialog.visible
                                       || discardDialog.visible || helpVisible
     // Single-key shortcuts stand down while the user is typing.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem !== undefined
@@ -188,6 +188,7 @@ ApplicationWindow {
     Shortcut { sequence: "T"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setTool("text") }
     Shortcut { sequence: "S"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setTool("sign") }
     Shortcut { sequence: "G"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.signaturesVisible = !win.signaturesVisible }
+    Shortcut { sequence: "U"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: updateDialog.open() }
     Shortcut { sequence: "B"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.sidebarVisible = !win.sidebarVisible }
     Shortcut { sequences: [StandardKey.Find]; context: Qt.ApplicationShortcut; enabled: backend.loaded && !win.modalOpen && !win.dynamicXfa; onActivated: { win.searchVisible = true; topBar.focusSearch() } }
     // A bare slash is typed text inside a field, so it only finds when keys are free.
@@ -306,6 +307,13 @@ ApplicationWindow {
     }
 
     SignDialog { id: signDialog }
+
+    UpdateDialog { id: updateDialog }
+
+    Connections {
+        target: updater
+        function onErrorOccurred(message) { win.toast(message, true) }
+    }
 
     // Keys for a dynamic XFA field while it has the focus. Shortcuts stand
     // down then (see typing), so letters, Tab, and Enter reach the form.

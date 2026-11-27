@@ -1,0 +1,16 @@
+# YuzuPDF links Poppler's core API, NSS, and Qt directly, so a new version
+# of any of them means rebuilding it. This tells whoever is logged in.
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = poppler
+Target = poppler-qt6
+Target = nss
+Target = qt6-base
+Target = qt6-declarative
+
+[Action]
+Description = Letting YuzuPDF users know it needs a rebuild...
+When = PostTransaction
+Exec = /usr/lib/yuzupdf/libraries-changed
+NeedsTargets

@@ -14,6 +14,11 @@
 #include "portalfilepicker.h"
 #include "theme.h"
 #include "translator.h"
+#include "updater.h"
+#include "appsetup.h"
+#include <QDateTime>
+#include <QSettings>
+#include <QTimer>
 
 int main(int argc, char *argv[])
 {
@@ -29,7 +34,7 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     app.setApplicationName("yuzupdf");
     app.setOrganizationName("yuzupdf");
-    app.setApplicationVersion("0.3.0");
+    app.setApplicationVersion(YUZUPDF_VERSION);
 
     Translator translator;
     app.installTranslator(&translator);
@@ -52,18 +57,26 @@ int main(int argc, char *argv[])
     auto *renderer = new PageRenderer; // owned by the engine
     Backend backend(&picker, renderer);
 
+    Updater updater; // before the engine, so it outlives the QML that uses it
     QQmlApplicationEngine engine;
-    engine.addImageProvider("page", renderer);
+    registerPageProviders(engine, backend, renderer);
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("updater", &updater);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
 
     if (!args.isEmpty() && !args.first().startsWith('-'))
         backend.open(QFileInfo(args.first()).absoluteFilePath());
+
+    // Local libraries every start; GitHub at most twice a day.
+    QTimer::singleShot(3000, &updater, [&updater] {
+        const QDateTime last = QSettings().value("updates/checkedAt").toDateTime();
+        updater.check(last.isValid() && last.secsTo(QDateTime::currentDateTime()) < 12 * 3600);
+    });
 
     return app.exec();
 }

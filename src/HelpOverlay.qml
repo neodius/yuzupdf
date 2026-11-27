@@ -18,7 +18,8 @@ Rectangle {
             ["Ctrl+Shift+Z", qsTr("Redo")],
             ["Ctrl+F  /", qsTr("Find text")],
             ["Q", qsTr("Quit")],
-            ["?", qsTr("Show or hide these shortcuts")] ] },
+            ["?", qsTr("Show or hide these shortcuts")],
+            ["U", qsTr("Updates")] ] },
         { title: qsTr("Signing"), keys: [
             ["Space", qsTr("Sign the next empty signature field, or place a new signature")],
             ["S", qsTr("Signature tool: click or drag where it goes")],
