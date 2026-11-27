@@ -14,7 +14,6 @@
 #include "portalfilepicker.h"
 #include "theme.h"
 #include "translator.h"
-#include "xfapageprovider.h"
 
 int main(int argc, char *argv[])
 {
@@ -30,7 +29,7 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     app.setApplicationName("yuzupdf");
     app.setOrganizationName("yuzupdf");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion("0.2.0");
 
     Translator translator;
     app.installTranslator(&translator);
@@ -55,7 +54,6 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     engine.addImageProvider("page", renderer);
-    engine.addImageProvider("xfa", new XfaPageProvider([&backend](int page, int width) { return backend.renderXfa(page, width); }));
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);

@@ -12,10 +12,14 @@ kind Acrobat makes with a CAC, and they verify in Acrobat, Okular, and
 `pdfsig`. The original file is never modified: every change goes to a working
 copy, and saving writes it where you choose.
 
-**Not supported:** dynamic XFA forms (an Adobe-only format, deprecated in PDF
-2.0) can't be filled; YuzuPDF says so and shows the pages as saved, which you
-can still annotate and sign. Editing a page's existing text and images in place
-isn't supported either.
+**XFA forms:** static XFA forms, which is what most DD, SF, and other
+government forms are, fill like any other form. YuzuPDF also writes the
+values into Adobe's own copy of the form data, so Acrobat shows them, and
+removes the Reader "extended features" stamp that any edit breaks. Dynamic
+XFA forms (built at run time, showing "Please wait..." elsewhere) are being
+added through PDFium's XFA engine on the `dynamic-xfa` branch.
+
+**Not supported:** editing a page's existing text and images in place.
 
 ## Signing with a CAC or PIV card
 
