@@ -26,6 +26,17 @@ Kind kind(const QString &path, const QByteArray &password);
 // incremental update to `out`. A document without XFA is copied unchanged.
 PdfOps::Result syncStatic(const QString &in, const QString &out, const QByteArray &password);
 
+// Drops the Reader usage-rights signature (UR3), which any edit breaks, as
+// an incremental update; copies the file unchanged when there is none.
+PdfOps::Result dropUsageRights(const QString &in, const QString &out, const QByteArray &password);
+
+// Finishes a file PDFium saved: PDFium's XML writer puts a line break after
+// every opening tag, values included (<Name>\nDoe</Name>), which strict
+// readers keep as part of the value. Removes exactly that one line break
+// from each value and drops the usage-rights signature, as one incremental
+// update.
+PdfOps::Result finishPdfiumSave(const QString &in, const QString &out, const QByteArray &password);
+
 // The datasets packet as XML, for tests and `yuzupdf info`.
 QByteArray datasets(const QString &path, const QByteArray &password);
 

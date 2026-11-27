@@ -62,10 +62,12 @@ Rectangle {
         Item { Layout.preferredWidth: bar.compact ? 4 : 16 }
 
         ToolChip { tool: "select"; key: "V"; label: qsTr("Select") }
-        ToolChip { tool: "highlight"; key: "H"; label: qsTr("Highlight") }
-        ToolChip { tool: "note"; key: "N"; label: qsTr("Note") }
-        ToolChip { tool: "draw"; key: "D"; label: qsTr("Draw") }
-        ToolChip { tool: "text"; key: "T"; label: qsTr("Text") }
+        // Dynamic XFA pages are redrawn from the form, so annotations
+        // wouldn't stay on them.
+        ToolChip { tool: "highlight"; key: "H"; label: qsTr("Highlight"); visible: !win.dynamicXfa }
+        ToolChip { tool: "note"; key: "N"; label: qsTr("Note"); visible: !win.dynamicXfa }
+        ToolChip { tool: "draw"; key: "D"; label: qsTr("Draw"); visible: !win.dynamicXfa }
+        ToolChip { tool: "text"; key: "T"; label: qsTr("Text"); visible: !win.dynamicXfa }
         ToolChip { tool: "sign"; key: "S"; label: qsTr("Sign") }
 
         Item { Layout.fillWidth: true }

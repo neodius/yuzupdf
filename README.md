@@ -12,12 +12,21 @@ kind Acrobat makes with a CAC, and they verify in Acrobat, Okular, and
 `pdfsig`. The original file is never modified: every change goes to a working
 copy, and saving writes it where you choose.
 
-**XFA forms:** static XFA forms, which is what most DD, SF, and other
-government forms are, fill like any other form. YuzuPDF also writes the
-values into Adobe's own copy of the form data, so Acrobat shows them, and
-removes the Reader "extended features" stamp that any edit breaks. Dynamic
-XFA forms (built at run time, showing "Please wait..." elsewhere) are being
-added through PDFium's XFA engine on the `dynamic-xfa` branch.
+**XFA forms:** both kinds of Adobe XFA form can be filled.
+
+- *Static XFA* (most DD, SF, and other government forms) fills like any
+  other form. YuzuPDF also writes the values into Adobe's own copy of the
+  form data, so Acrobat shows them.
+- *Dynamic XFA* (forms that elsewhere show "Please wait...") is laid out,
+  drawn, and filled by PDFium's XFA engine, bundled with YuzuPDF (the build
+  pinned in `deps/pdfium.json`). Click a field to type, Tab between fields,
+  click away to finish; the form's own scripts run as in Acrobat. A
+  signature on a dynamic form is added to the document without a stamp on
+  the page, since Acrobat redraws those pages from the form. Annotations
+  and page changes aren't available on dynamic forms for the same reason.
+
+Either way, YuzuPDF removes the Reader "extended features" stamp that any
+edit breaks, so Acrobat doesn't warn about it.
 
 **Not supported:** editing a page's existing text and images in place.
 
@@ -93,7 +102,7 @@ The PIN is only ever read from stdin. `--password-stdin` opens encrypted PDFs.
 ## Building
 
 ```sh
-bin/build      # qmake6 + make into build/yuzupdf
+bin/build      # fetches the pinned PDFium, then qmake6 + make into build/yuzupdf
 bin/test       # the Qt Test suite, offscreen; signs with a throwaway NSS certificate
 bin/install    # makepkg -fsi, so YuzuPDF shows up in the app launcher
 ```

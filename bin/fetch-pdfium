@@ -8,7 +8,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 PIN="$ROOT/deps/pdfium.json"
 DEST="$ROOT/third_party/pdfium"
 
-field() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$PIN" "$1"; }
+field() { "$ROOT/bin/pdfium-pin" "$1"; }
 TAG="$(field tag)"
 ASSET="$(field asset)"
 SHA="$(field sha256)"

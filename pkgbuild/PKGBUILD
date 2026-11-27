@@ -1,12 +1,12 @@
 pkgname=yuzupdf
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='View, fill, annotate, and CAC/PIV-sign PDFs'
 arch=('x86_64' 'aarch64')
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'poppler-qt6' 'nss' 'qpdf'
          'opensc' 'pcsclite' 'ccid' 'xdg-desktop-portal')
-makedepends=('gcc' 'make')
+makedepends=('gcc' 'make' 'curl' 'python')
 # The app was called cacsign before it was YuzuPDF.
 conflicts=('cacsign')
 replaces=('cacsign')
@@ -21,6 +21,11 @@ build() {
 package() {
   cd "$startdir/.."
   install -Dm755 build/yuzupdf "$pkgdir/usr/bin/yuzupdf"
+  # PDFium with XFA (pinned in deps/pdfium.json), private to YuzuPDF.
+  install -Dm755 third_party/pdfium/lib/libpdfium.so "$pkgdir/usr/lib/yuzupdf/libpdfium.so"
+  install -Dm644 third_party/pdfium/LICENSE "$pkgdir/usr/share/licenses/$pkgname/pdfium/LICENSE"
+  cp -r third_party/pdfium/licenses "$pkgdir/usr/share/licenses/$pkgname/pdfium/"
+  chmod -R a+rX "$pkgdir/usr/share/licenses/$pkgname/pdfium"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$startdir/yuzupdf.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/yuzupdf.svg"
   install -Dm644 "$startdir/yuzupdf.desktop" "$pkgdir/usr/share/applications/yuzupdf.desktop"

@@ -10,7 +10,7 @@ LIBS += -L$$PDFIUM/lib -lpdfium
 # third_party/pdfium/lib next to the build.
 QMAKE_LFLAGS += -Wl,-rpath,/usr/lib/yuzupdf -Wl,-rpath,$$PDFIUM/lib
 
-PDFIUM_TAG = $$system(python3 -I -c \"import json,sys; print(json.load(open(sys.argv[1]))[\'tag\'])\" $$PWD/deps/pdfium.json)
+PDFIUM_TAG = $$system($$PWD/bin/pdfium-pin tag)
 BUILT_POPPLER = $$system(pkg-config --modversion poppler)
 BUILT_NSS = $$system(pkg-config --modversion nss)
 BUILT_QT = $$[QT_VERSION]

@@ -111,11 +111,13 @@ bool Backend::openEngine(const QString &path)
             ++m_xfaRevision;
             emit xfaRevisionChanged();
         });
-        // A committed field becomes a version shortly after, once the
-        // form's own scripts (calculations, validation) have run.
-        connect(m_engine.get(), &XfaEngine::changed, this, [this] {
-            m_engineDirty = true;
-            QTimer::singleShot(0, this, &Backend::commitEngine);
+        // PDFium doesn't report XFA field commits, so leaving a field is
+        // the cue: the form is written out and kept as a version when its
+        // data changed. The delay lets the form's own scripts (calculations,
+        // validation) run first.
+        connect(m_engine.get(), &XfaEngine::focusChanged, this, [this](bool focused) {
+            if (!focused)
+                QTimer::singleShot(0, this, &Backend::commitEngine);
         });
         connect(m_engine.get(), &XfaEngine::alert, this, [this](const QString &title, const QString &message) {
             emit notice(title.isEmpty() ? message : title + ": " + message);
@@ -135,7 +137,12 @@ bool Backend::openEngine(const QString &path)
         return false;
     }
     m_enginePath = path;
-    m_engineDirty = false;
+    // PDFium writes the XFA data in its own layout, so changes are measured
+    // against what it writes for the version just opened, not the file's
+    // original bytes.
+    const QString probe = m_work->filePath("baseline.pdf");
+    m_engineBaseline = m_engine->save(probe, true, &error) ? Xfa::datasets(probe, m_password) : QByteArray();
+    QFile::remove(probe);
     ++m_xfaRevision;
     emit xfaRevisionChanged();
     return true;
@@ -143,16 +150,32 @@ bool Backend::openEngine(const QString &path)
 
 void Backend::commitEngine()
 {
-    if (!m_engine || !m_engine->isOpen() || !m_engineDirty)
+    if (!m_engine || !m_engine->isOpen() || m_versions.isEmpty())
         return;
-    m_engineDirty = false;
-    const QString path = nextVersionPath();
+    // A field the pointer has left may not have committed yet (XFA commits
+    // on the release, which can arrive after this runs); make it.
+    m_engine->killFocus();
+    const QString written = m_work->filePath("engine.pdf");
     QString error;
-    // After a signature, append, so the signature stays valid.
-    if (!m_engine->save(path, hasSignedSignatures(), &error)) {
+    // Always appended, so earlier signatures stay valid.
+    if (!m_engine->save(written, true, &error)) {
         emit errorOccurred(error);
         return;
     }
+    // Only a change to the form's data makes a new version.
+    const QByteArray data = Xfa::datasets(written, m_password);
+    if (data == m_engineBaseline) {
+        QFile::remove(written);
+        return;
+    }
+    const QString path = nextVersionPath();
+    const auto result = Xfa::finishPdfiumSave(written, path, m_password);
+    QFile::remove(written);
+    if (!result.ok) {
+        emit errorOccurred(result.error);
+        return;
+    }
+    m_engineBaseline = data;
     m_enginePath = path; // the engine already holds this state
     pushVersion(path);
 }
@@ -341,8 +364,6 @@ void Backend::unlock(const QString &password)
         return;
     }
     emit historyChanged();
-    if (m_xfaKind == int(Xfa::Kind::Dynamic))
-        emit notice(tr("This is a dynamic XFA form."));
 }
 
 void Backend::close()

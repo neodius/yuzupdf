@@ -75,7 +75,7 @@ TEMPLATE = """<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
  <pageSet><pageArea name="Page1" id="Page1"><contentArea x="18pt" y="18pt" w="576pt" h="756pt"/><medium stock="default" short="612pt" long="792pt"/></pageArea></pageSet>
  <subform name="page1" w="576pt" h="756pt">
   <field name="Name" x="0pt" y="0pt" w="300pt" h="24pt"><ui><textEdit/></ui><caption reserve="60pt"><value><text>Name</text></value></caption></field>
-  <field name="When" x="0pt" y="36pt" w="300pt" h="24pt"><ui><dateTimeEdit/></ui><caption reserve="60pt"><value><text>Date</text></value></caption></field>
+  <field name="When" x="0pt" y="36pt" w="300pt" h="24pt"><ui><picture>date{MM/DD/YYYY}</picture><dateTimeEdit/></ui><value><date/></value><format><picture>date{MM/DD/YYYY}</picture></format><caption reserve="60pt"><value><text>Date</text></value></caption></field>
   <field name="Agree" x="0pt" y="72pt" w="200pt" h="24pt"><ui><checkButton/></ui><items><integer>1</integer><integer>0</integer></items><caption reserve="60pt"><value><text>I agree</text></value></caption></field>
   <field name="Note" x="0pt" y="108pt" w="300pt" h="24pt"><ui><textEdit/></ui><bind match="none"/></field>
  </subform>

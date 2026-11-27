@@ -17,6 +17,7 @@
 #include "theme.h"
 #include "translator.h"
 #include "xfa.h"
+#include "xfaengine.h"
 
 // Answers every dialog with a preset path, so the backend's open, save, and
 // insert paths run without a portal.
@@ -325,6 +326,85 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(Xfa::syncStatic(FIXTURE, dir.filePath("same.pdf"), {}).ok);
         QCOMPARE(readAll(dir.filePath("same.pdf")), readAll(FIXTURE));
+    }
+
+    // PDFium's XFA engine: lay out a dynamic form, type into a field the way
+    // the window does (points from the page's top left), and save.
+    void fillsDynamicXfaThroughPdfium()
+    {
+        XfaEngine engine;
+        QString error;
+        QVERIFY2(engine.open(FIXTURE_DIR "/xfa-dynamic.pdf", {}, &error), qPrintable(error));
+        QCOMPARE(engine.pageCount(), 1);
+        const QImage page = engine.render(0, 306);
+        QCOMPARE(page.width(), 306);
+        QVERIFY(page.height() > 390);
+        // The template's captions are drawn, so the page isn't blank.
+        QVERIFY(page.convertToFormat(QImage::Format_Grayscale8) != QImage(page.size(), QImage::Format_Grayscale8));
+
+        QVERIFY(engine.fieldTypeAt(0, 150, 30) >= 8); // an XFA field
+        engine.mouseMove(0, 150, 30, {}); // XFA widgets want the pointer over them first
+        engine.mousePress(0, 150, 30, Qt::LeftButton, {});
+        engine.mouseRelease(0, 150, 30, Qt::LeftButton, {});
+        QVERIFY(engine.hasFocus());
+        for (QChar c : QString("Doe, Jane Q"))
+            QVERIFY(engine.key(0, 0, QString(c), {}));
+        engine.mousePress(0, 300, 600, Qt::LeftButton, {}); // empty paper
+        engine.mouseRelease(0, 300, 600, Qt::LeftButton, {});
+        QVERIFY(!engine.hasFocus());
+
+        QTemporaryDir dir;
+        const QString out = dir.filePath("filled.pdf");
+        QVERIFY2(engine.save(out, true, &error), qPrintable(error));
+        engine.close();
+        const QString data = QString::fromUtf8(Xfa::datasets(out, {}));
+        // PDFium's own writer puts a line break before each value...
+        QVERIFY2(data.contains("Doe, Jane Q</Name>"), qPrintable(data));
+        // ...which finishing the save takes out again, leaving Adobe's layout.
+        const QString finished = dir.filePath("finished.pdf");
+        QVERIFY(Xfa::finishPdfiumSave(out, finished, {}).ok);
+        const QString clean = QString::fromUtf8(Xfa::datasets(finished, {}));
+        QVERIFY2(clean.contains("<Name>Doe, Jane Q</Name>") && clean.contains("<Agree>0</Agree>"), qPrintable(clean));
+        // Appended, so the original bytes (and any signature over them) stay.
+        QVERIFY(readAll(out).startsWith(readAll(FIXTURE_DIR "/xfa-dynamic.pdf")));
+    }
+
+    void backendDrivesDynamicXfa()
+    {
+        FakePicker picker;
+        Backend backend(&picker, new PageRenderer);
+        backend.open(FIXTURE_DIR "/xfa-dynamic.pdf");
+        QVERIFY(backend.loaded());
+        QCOMPARE(backend.xfaKind(), QString("dynamic"));
+        QCOMPARE(backend.pageCount(), 1);
+        QVERIFY(backend.fields(0).isEmpty()); // PDFium draws and handles the fields
+        QVERIFY(!backend.renderXfa(0, 200).isNull());
+
+        QSignalSpy refused(&backend, &Backend::errorOccurred);
+        backend.deletePage(0);
+        QCOMPARE(refused.count(), 1);
+        QCOMPARE(backend.pageCount(), 1);
+
+        backend.xfaMouse(0, "move", 150, 30, Qt::NoButton, 0);
+        backend.xfaMouse(0, "press", 150, 30, Qt::LeftButton, 0);
+        backend.xfaMouse(0, "release", 150, 30, Qt::LeftButton, 0);
+        QVERIFY(backend.xfaFocused());
+        for (QChar c : QString("Jane"))
+            backend.xfaKey(0, 0, QString(c), 0);
+        backend.xfaMouse(0, "press", 300, 600, Qt::LeftButton, 0);
+        // Leaving the field turns the change into a version.
+        QTRY_VERIFY(backend.canUndo());
+        QVERIFY(backend.dirty());
+        QVERIFY(Xfa::datasets(backend.currentVersionPath(), {}).contains("<Name>Jane</Name>"));
+
+        backend.undo();
+        QVERIFY(!backend.canUndo());
+        QVERIFY(backend.canRedo());
+        // Reopening a version doesn't count as a change.
+        backend.xfaKillFocus();
+        QVERIFY(backend.canRedo());
+        backend.redo();
+        QVERIFY(Xfa::datasets(backend.currentVersionPath(), {}).contains("<Name>Jane</Name>"));
     }
 
     void backendUndoesRedoesAndSaves()

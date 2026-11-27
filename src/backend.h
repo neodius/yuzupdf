@@ -181,7 +181,7 @@ private:
     int m_xfaKind = 0; // Xfa::Kind of the open document
     std::unique_ptr<XfaEngine> m_engine; // for dynamic XFA
     QString m_enginePath;                // the version file the engine has open
-    bool m_engineDirty = false;          // committed field values not yet in a version
+    QByteArray m_engineBaseline;         // the XFA data as PDFium writes it for that version
     int m_xfaRevision = 0;
     int m_xfaCursor = Qt::ArrowCursor;
     QString m_busyText;

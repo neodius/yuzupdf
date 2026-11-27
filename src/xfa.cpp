@@ -1,6 +1,7 @@
 #include "xfa.h"
 
 #include <QDate>
+#include <functional>
 #include <QDomDocument>
 #include <QFile>
 #include <QHash>
@@ -104,9 +105,12 @@ void walkTemplate(const QDomElement &element, const QStringList &path, bool inPa
                 info.ref = bind.attribute("ref");
                 info.dataPicture = !bind.firstChildElement("picture").isNull();
             }
+            // <ui> holds the widget (textEdit, dateTimeEdit, ...) next to an
+            // optional edit <picture> and <extras>.
             const QDomElement ui = child.firstChildElement("ui");
-            if (!ui.isNull() && !ui.firstChildElement().isNull())
-                info.ui = ui.firstChildElement().tagName();
+            for (QDomElement w = ui.firstChildElement(); !w.isNull(); w = w.nextSiblingElement())
+                if (w.tagName() != "picture" && w.tagName() != "extras")
+                    info.ui = w.tagName();
             const QDomElement items = child.firstChildElement("items");
             for (QDomElement item = items.firstChildElement(); !item.isNull(); item = item.nextSiblingElement())
                 info.items << item.text();
@@ -195,7 +199,97 @@ QString canonicalNumber(const QString &value)
     return v;
 }
 
+// Reader's usage-rights signature covers the original bytes and breaks with
+// any edit; Acrobat then warns that the document was changed and turns its
+// features off. Removing it is what Acrobat does too. A certification
+// (DocMDP) stays.
+bool removeUsageRights(PDFDoc *doc)
+{
+    XRef *xref = doc->getXRef();
+    Object catalog = xref->fetch(xref->getRoot());
+    if (!catalog.isDict())
+        return false;
+    Object perms = catalog.dictLookup("Perms");
+    if (!perms.isDict() || perms.dictLookup("UR3").isNull())
+        return false;
+    if (perms.dictGetLength() == 1) {
+        catalog.dictRemove("Perms");
+    } else {
+        Object kept = perms.copy();
+        kept.dictRemove("UR3");
+        catalog.dictSet("Perms", std::move(kept));
+    }
+    xref->setModifiedObject(&catalog, xref->getRoot());
+    return true;
+}
+
 } // namespace
+
+PdfOps::Result finishPdfiumSave(const QString &in, const QString &out, const QByteArray &password)
+{
+    auto doc = openCore(in, password);
+    if (!doc)
+        return PdfOps::Result::failure(QObject::tr("The form could not be opened to update it."));
+    bool changed = removeUsageRights(doc.get());
+
+    Ref ref;
+    QByteArray xml;
+    QByteArray updated;
+    if (packet(doc.get(), "datasets", &ref, &xml)) {
+        QDomDocument data;
+        if (data.setContent(xml)) {
+            bool trimmed = false;
+            std::function<void(QDomElement)> walk = [&](QDomElement e) {
+                bool leaf = true;
+                for (QDomNode n = e.firstChild(); !n.isNull(); n = n.nextSibling())
+                    if (n.isElement()) {
+                        leaf = false;
+                        walk(n.toElement());
+                    }
+                if (!leaf)
+                    return;
+                QDomNode text = e.firstChild();
+                if (text.isText() && text.nodeValue().startsWith('\n')) {
+                    text.setNodeValue(text.nodeValue().mid(1));
+                    trimmed = true;
+                }
+            };
+            walk(data.documentElement());
+            if (trimmed) {
+                updated = data.toByteArray(-1);
+                XRef *xref = doc->getXRef();
+                auto dict = std::make_unique<Dict>(xref);
+                dict->add("Length", Object(int(updated.size())));
+                // MemStream borrows `updated`, which outlives the save below.
+                Object stream(std::make_unique<MemStream>(updated.constData(), 0, Goffset(updated.size()),
+                                                          Object(std::move(dict))));
+                xref->setModifiedObject(&stream, ref);
+                changed = true;
+            }
+        }
+    }
+    if (!changed) {
+        doc.reset();
+        return PdfOps::atomicCopy(in, out);
+    }
+    if (doc->saveAs(QFile::encodeName(out).toStdString(), writeForceIncremental) != 0)
+        return PdfOps::Result::failure(QObject::tr("The form could not be written."));
+    return {};
+}
+
+PdfOps::Result dropUsageRights(const QString &in, const QString &out, const QByteArray &password)
+{
+    auto doc = openCore(in, password);
+    if (!doc)
+        return PdfOps::Result::failure(QObject::tr("The form could not be opened to update it."));
+    if (!removeUsageRights(doc.get())) {
+        doc.reset();
+        return PdfOps::atomicCopy(in, out);
+    }
+    if (doc->saveAs(QFile::encodeName(out).toStdString(), writeForceIncremental) != 0)
+        return PdfOps::Result::failure(QObject::tr("The form could not be written."));
+    return {};
+}
 
 Kind kind(const QString &path, const QByteArray &password)
 {
@@ -364,25 +458,8 @@ PdfOps::Result syncStatic(const QString &in, const QString &out, const QByteArra
         changed = true;
     }
 
-    // Reader's usage-rights signature covers the original bytes and breaks
-    // with any edit; Acrobat then warns that the document was changed and
-    // turns its features off. Removing it is what Acrobat does too. A
-    // certification (DocMDP) stays.
-    Object catalog = xref->fetch(xref->getRoot());
-    if (catalog.isDict()) {
-        Object perms = catalog.dictLookup("Perms");
-        if (perms.isDict() && !perms.dictLookup("UR3").isNull()) {
-            if (perms.dictGetLength() == 1) {
-                catalog.dictRemove("Perms");
-            } else {
-                Object kept = perms.copy();
-                kept.dictRemove("UR3");
-                catalog.dictSet("Perms", std::move(kept));
-            }
-            xref->setModifiedObject(&catalog, xref->getRoot());
-            changed = true;
-        }
-    }
+    if (removeUsageRights(doc.get()))
+        changed = true;
 
     if (!changed) {
         doc.reset();

@@ -177,7 +177,9 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Save]; context: Qt.ApplicationShortcut; enabled: !win.modalOpen && backend.loaded; onActivated: backend.save() }
     Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen && backend.loaded; onActivated: backend.saveAs() }
     Shortcut { sequences: [StandardKey.Undo]; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: backend.undo() }
-    Shortcut { sequences: ["Ctrl+Shift+Z", StandardKey.Redo]; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: backend.redo() }
+    // Ctrl+Shift+Z is StandardKey.Redo on Linux; naming a key twice makes Qt
+    // treat it as ambiguous and fire neither.
+    Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: backend.redo() }
     Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; enabled: win.keysFree && (win.tool !== "select" || win.selected !== null || win.searchVisible); onActivated: { win.tool = "select"; win.selected = null; win.searchVisible = false; win.searchHits = [] } }
     Shortcut { sequence: "V"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setTool("select") }
     Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setTool("highlight") }
@@ -187,7 +189,9 @@ ApplicationWindow {
     Shortcut { sequence: "S"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setTool("sign") }
     Shortcut { sequence: "G"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.signaturesVisible = !win.signaturesVisible }
     Shortcut { sequence: "B"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.sidebarVisible = !win.sidebarVisible }
-    Shortcut { sequences: [StandardKey.Find, "/"]; context: Qt.ApplicationShortcut; enabled: backend.loaded && !win.modalOpen; onActivated: { win.searchVisible = true; topBar.focusSearch() } }
+    Shortcut { sequences: [StandardKey.Find]; context: Qt.ApplicationShortcut; enabled: backend.loaded && !win.modalOpen && !win.dynamicXfa; onActivated: { win.searchVisible = true; topBar.focusSearch() } }
+    // A bare slash is typed text inside a field, so it only finds when keys are free.
+    Shortcut { sequence: "/"; context: Qt.ApplicationShortcut; enabled: win.docKeys && !win.dynamicXfa; onActivated: { win.searchVisible = true; topBar.focusSearch() } }
     Shortcut { sequences: ["+", "=", StandardKey.ZoomIn]; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: view.zoomBy(1.2) }
     Shortcut { sequences: ["-", StandardKey.ZoomOut]; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: view.zoomBy(1 / 1.2) }
     Shortcut { sequence: "0"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: view.setZoom(1.0) }

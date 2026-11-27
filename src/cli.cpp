@@ -139,6 +139,7 @@ int info(const Args &args)
 {
     if (args.positional.size() < 2)
         return fail(args, "usage: yuzupdf info FILE");
+    Signer::ensureReady(); // signatures are checked against YuzuPDF's own NSS database
     QString error;
     auto doc = open(args, args.positional[1], &error);
     if (!doc)

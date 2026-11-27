@@ -1,0 +1,4 @@
+#!/bin/sh
+# Prints one field (tag, asset, sha256) of the PDFium pin in deps/pdfium.json.
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+exec python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$ROOT/deps/pdfium.json" "$1"
