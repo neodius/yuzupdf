@@ -29,9 +29,26 @@ namespace Signer {
 namespace {
 
 // A smart card allows only a few wrong PINs before it locks, and NSS keeps
-// asking its password callback for as long as the callback answers. So the
-// callback never answers: cacsign logs in to the card itself, exactly once
-// per signing, before Poppler touches the key.
+// asking its password callback for as long as the callback answers. So
+// cacsign logs in to the card itself with exactly one attempt, and the
+// callback answers at most once per signing, with that already-verified PIN.
+// The one answer is for the CAC's Digital Signature key, which wants the PIN
+// again right before each signature (CKA_ALWAYS_AUTHENTICATE).
+QMutex pinMutex;
+QByteArray armedPin;
+
+void armPin(const QString &pin)
+{
+    QMutexLocker lock(&pinMutex);
+    armedPin = pin.toUtf8();
+}
+
+void disarmPin()
+{
+    QMutexLocker lock(&pinMutex);
+    armedPin.fill('\0');
+    armedPin.clear();
+}
 
 struct ProcessResult {
     bool started = false;
@@ -176,7 +193,17 @@ PdfOps::Result ensureReady()
     }
     Poppler::setActiveCryptoSignBackend(Poppler::CryptoSignBackend::NSS);
     Poppler::setNSSDir(dir);
-    Poppler::setNSSPasswordCallback([](const char *) -> char * { return nullptr; });
+    Poppler::setNSSPasswordCallback([](const char *) -> char * {
+        QMutexLocker lock(&pinMutex);
+        if (armedPin.isEmpty())
+            return nullptr;
+        char *answer = strdup(armedPin.constData());
+        // One answer only: if the card turned it down, asking again would
+        // just spend another try.
+        armedPin.fill('\0');
+        armedPin.clear();
+        return answer;
+    });
     return outcome;
 }
 
@@ -313,6 +340,7 @@ namespace {
 // never more, and logs out again when the signing is over.
 struct CardLogin {
     PK11SlotInfo *slot = nullptr;
+    bool verified = false; // the card accepted this PIN just now
     ~CardLogin()
     {
         if (slot) {
@@ -334,8 +362,10 @@ struct CardLogin {
         QByteArray secret = pin.toUtf8();
         const SECStatus status = PK11_CheckUserPassword(slot, secret.constData());
         secret.fill('\0');
-        if (status == SECSuccess)
+        if (status == SECSuccess) {
+            verified = true;
             return {};
+        }
         const PRErrorCode code = PORT_GetError();
         PK11_FreeSlot(slot);
         slot = nullptr;
@@ -408,6 +438,10 @@ PdfOps::Result sign(const Request &request)
     const auto loggedIn = card.login(request.nickname, request.pin);
     if (!loggedIn.ok)
         return loggedIn;
+    // Only a PIN the card just accepted is ever armed.
+    if (card.verified)
+        armPin(request.pin);
+    auto disarm = qScopeGuard([] { disarmPin(); });
 
     if (!request.field.isEmpty()) {
         for (int i = 0; i < doc->numPages(); ++i) {
