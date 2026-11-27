@@ -38,11 +38,15 @@ Rectangle {
                 Image {
                     anchors.fill: parent
                     anchors.margins: frame.border.width
-                    asynchronous: true
+                    asynchronous: !win.dynamicXfa
                     cache: false
                     retainWhileLoading: true
-                    source: "image://page/%1/%2/%3".arg(backend.generation).arg(thumb.index)
-                            .arg(Math.round(thumb.imageWidth * Screen.devicePixelRatio))
+                    source: win.dynamicXfa
+                            // Thumbnails follow saved versions, not every caret blink.
+                            ? "image://xfa/%1/%2/%3".arg(backend.generation).arg(thumb.index)
+                              .arg(Math.round(thumb.imageWidth * Screen.devicePixelRatio))
+                            : "image://page/%1/%2/%3".arg(backend.generation).arg(thumb.index)
+                              .arg(Math.round(thumb.imageWidth * Screen.devicePixelRatio))
                 }
             }
             Label {
@@ -59,7 +63,7 @@ Rectangle {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: function (mouse) {
                     view.showPage(thumb.index)
-                    if (mouse.button === Qt.RightButton) {
+                    if (mouse.button === Qt.RightButton && !win.dynamicXfa) {
                         pageMenu.page = thumb.index
                         pageMenu.popup()
                     }

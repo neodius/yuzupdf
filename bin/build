@@ -2,6 +2,7 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+"$ROOT/bin/fetch-pdfium"
 mkdir -p "$ROOT/build"
 cd "$ROOT/build"
 

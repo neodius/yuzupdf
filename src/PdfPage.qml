@@ -13,6 +13,7 @@ Item {
     readonly property size points: backend.generation >= 0 ? backend.pageSize(pageIndex) : Qt.size(612, 792)
     readonly property real pageHeight: pageWidth * points.height / Math.max(1, points.width)
     readonly property real scale: pageWidth / Math.max(1, points.width) // pixels per point
+    readonly property bool dynamicXfa: backend.xfaKind === "dynamic"
     readonly property var fieldList: backend.generation >= 0 && visible ? backend.fields(pageIndex) : []
     readonly property var annotationList: backend.generation >= 0 && visible ? backend.annotations(pageIndex) : []
 
@@ -44,12 +45,38 @@ Item {
 
         Image {
             anchors.fill: parent
-            asynchronous: true
+            // PDFium (dynamic XFA) may only be used from the GUI thread.
+            asynchronous: !root.dynamicXfa
             cache: false
             retainWhileLoading: true
             fillMode: Image.Stretch
-            source: backend.loaded ? "image://page/%1/%2/%3".arg(backend.generation).arg(root.pageIndex)
-                                     .arg(Math.round(root.pageWidth * Screen.devicePixelRatio)) : ""
+            source: !backend.loaded ? ""
+                    : root.dynamicXfa ? "image://xfa/%1/%2/%3".arg(backend.xfaRevision).arg(root.pageIndex)
+                                        .arg(Math.round(root.pageWidth * Screen.devicePixelRatio))
+                    : "image://page/%1/%2/%3".arg(backend.generation).arg(root.pageIndex)
+                      .arg(Math.round(root.pageWidth * Screen.devicePixelRatio))
+        }
+
+        // A dynamic XFA form takes the pointer itself: PDFium draws its
+        // fields, and keys follow to it while one has the focus.
+        MouseArea {
+            anchors.fill: parent
+            z: 5
+            enabled: root.dynamicXfa && win.tool === "select"
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            cursorShape: backend.xfaCursor
+            function send(kind, mouse) {
+                backend.xfaMouse(root.pageIndex, kind, mouse.x / root.scale, mouse.y / root.scale, mouse.button, mouse.modifiers)
+            }
+            onPressed: function (mouse) {
+                win.xfaPage = root.pageIndex
+                send("press", mouse)
+                win.focusXfa()
+            }
+            onReleased: function (mouse) { send("release", mouse) }
+            onPositionChanged: function (mouse) { send("move", mouse) }
+            onDoubleClicked: function (mouse) { send("double", mouse) }
         }
 
         // Clicking empty paper clears the selection.

@@ -14,6 +14,7 @@
 #include "portalfilepicker.h"
 #include "theme.h"
 #include "translator.h"
+#include "xfapageprovider.h"
 
 int main(int argc, char *argv[])
 {
@@ -54,6 +55,7 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     engine.addImageProvider("page", renderer);
+    engine.addImageProvider("xfa", new XfaPageProvider([&backend](int page, int width) { return backend.renderXfa(page, width); }));
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);

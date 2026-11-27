@@ -13,6 +13,9 @@
 #include "filepicker.h"
 #include "pagerenderer.h"
 #include "xfa.h"
+#include "xfaengine.h"
+#include <QImage>
+#include <QTimer>
 
 Backend::Backend(FilePicker *picker, PageRenderer *renderer, QObject *parent)
     : QObject(parent), m_picker(picker), m_renderer(renderer)
@@ -67,6 +70,7 @@ Backend::Backend(FilePicker *picker, PageRenderer *renderer, QObject *parent)
 
 Backend::~Backend()
 {
+    m_engine.reset();
     m_signatureWatcher.waitForFinished();
     m_cardWatcher.waitForFinished();
     m_signWatcher.waitForFinished();
@@ -79,7 +83,114 @@ QString Backend::fileName() const
 
 int Backend::pageCount() const
 {
+    if (dynamicXfa() && m_engine && m_engine->isOpen())
+        return m_engine->pageCount();
     return m_doc ? m_doc->numPages() : 0;
+}
+
+bool Backend::dynamicXfa() const
+{
+    return m_doc && m_xfaKind == int(Xfa::Kind::Dynamic);
+}
+
+bool Backend::xfaFocused() const
+{
+    return m_engine && m_engine->hasFocus();
+}
+
+QImage Backend::renderXfa(int page, int width)
+{
+    return m_engine && m_engine->isOpen() ? m_engine->render(page, width) : QImage();
+}
+
+bool Backend::openEngine(const QString &path)
+{
+    if (!m_engine) {
+        m_engine = std::make_unique<XfaEngine>();
+        connect(m_engine.get(), &XfaEngine::invalidated, this, [this] {
+            ++m_xfaRevision;
+            emit xfaRevisionChanged();
+        });
+        // A committed field becomes a version shortly after, once the
+        // form's own scripts (calculations, validation) have run.
+        connect(m_engine.get(), &XfaEngine::changed, this, [this] {
+            m_engineDirty = true;
+            QTimer::singleShot(0, this, &Backend::commitEngine);
+        });
+        connect(m_engine.get(), &XfaEngine::alert, this, [this](const QString &title, const QString &message) {
+            emit notice(title.isEmpty() ? message : title + ": " + message);
+        });
+        connect(m_engine.get(), &XfaEngine::focusChanged, this, &Backend::xfaFocusChanged);
+        connect(m_engine.get(), &XfaEngine::cursorChanged, this, [this](int shape) {
+            if (shape != m_xfaCursor) {
+                m_xfaCursor = shape;
+                emit xfaCursorChanged();
+            }
+        });
+    }
+    QString error;
+    if (!m_engine->open(path, m_password, &error)) {
+        emit errorOccurred(error);
+        m_enginePath.clear();
+        return false;
+    }
+    m_enginePath = path;
+    m_engineDirty = false;
+    ++m_xfaRevision;
+    emit xfaRevisionChanged();
+    return true;
+}
+
+void Backend::commitEngine()
+{
+    if (!m_engine || !m_engine->isOpen() || !m_engineDirty)
+        return;
+    m_engineDirty = false;
+    const QString path = nextVersionPath();
+    QString error;
+    // After a signature, append, so the signature stays valid.
+    if (!m_engine->save(path, hasSignedSignatures(), &error)) {
+        emit errorOccurred(error);
+        return;
+    }
+    m_enginePath = path; // the engine already holds this state
+    pushVersion(path);
+}
+
+bool Backend::refuseOnDynamicXfa()
+{
+    if (!dynamicXfa())
+        return false;
+    emit errorOccurred(tr("The pages of a dynamic XFA form come from the form itself; they can't be changed here."));
+    return true;
+}
+
+void Backend::xfaMouse(int page, const QString &kind, double x, double y, int button, int modifiers)
+{
+    if (!m_engine || !m_engine->isOpen())
+        return;
+    const auto mods = Qt::KeyboardModifiers(modifiers);
+    const auto b = Qt::MouseButton(button);
+    if (kind == "press")
+        m_engine->mousePress(page, x, y, b, mods);
+    else if (kind == "release")
+        m_engine->mouseRelease(page, x, y, b, mods);
+    else if (kind == "double")
+        m_engine->mouseDoubleClick(page, x, y, mods);
+    else
+        m_engine->mouseMove(page, x, y, mods);
+}
+
+bool Backend::xfaKey(int page, int key, const QString &text, int modifiers)
+{
+    return m_engine && m_engine->key(page, key, text, Qt::KeyboardModifiers(modifiers));
+}
+
+void Backend::xfaKillFocus()
+{
+    if (m_engine)
+        m_engine->killFocus();
+    commitEngine();
 }
 
 QString Backend::pdfVersion() const
@@ -216,6 +327,9 @@ void Backend::unlock(const QString &password)
     m_versionCounter = 0;
     m_signedHere = false;
     m_xfaKind = int(Xfa::kind(first, m_password));
+    m_enginePath.clear();
+    if (m_engine)
+        m_engine->close();
     if (!reload()) {
         m_doc.reset();
         m_versions.clear();
@@ -233,6 +347,9 @@ void Backend::unlock(const QString &password)
 
 void Backend::close()
 {
+    if (m_engine)
+        m_engine->close();
+    m_enginePath.clear();
     m_doc.reset();
     m_versions.clear();
     m_index = -1;
@@ -256,6 +373,12 @@ bool Backend::reload()
         return false;
     }
     m_doc = std::move(doc);
+    // A dynamic XFA form is shown and filled by PDFium; Poppler keeps the
+    // file for signing and signatures.
+    if (m_xfaKind == int(Xfa::Kind::Dynamic) && m_enginePath != m_versions[m_index] && !openEngine(m_versions[m_index])) {
+        m_xfaKind = int(Xfa::Kind::None);
+        emit notice(tr("This dynamic XFA form couldn't be laid out; its placeholder pages are shown instead."));
+    }
     ++m_generation;
     m_renderer->setSource(m_generation, m_versions[m_index], m_password);
     emit documentChanged();
@@ -344,6 +467,7 @@ void Backend::save()
 {
     if (!m_doc)
         return;
+    xfaKillFocus(); // a field being typed in counts
     if (m_savePath.isEmpty())
         saveAs();
     else
@@ -354,6 +478,7 @@ void Backend::saveAs()
 {
     if (!m_doc)
         return;
+    xfaKillFocus();
     const QFileInfo original(m_originalPath);
     const QString suffix = m_signedHere ? "-signed" : "-edited";
     const QString suggested = m_savePath.isEmpty()
@@ -382,6 +507,8 @@ void Backend::writeTo(const QString &path)
 
 QSizeF Backend::pageSize(int page) const
 {
+    if (dynamicXfa() && m_engine && m_engine->isOpen())
+        return m_engine->pageSize(page);
     if (!m_doc || page < 0 || page >= m_doc->numPages())
         return {612, 792};
     auto p = m_doc->page(page);
@@ -390,12 +517,12 @@ QSizeF Backend::pageSize(int page) const
 
 QVariantList Backend::fields(int page) const
 {
-    return m_doc ? PdfOps::fields(m_doc.get(), page).toVariantList() : QVariantList();
+    return m_doc && !dynamicXfa() ? PdfOps::fields(m_doc.get(), page).toVariantList() : QVariantList();
 }
 
 QVariantList Backend::annotations(int page) const
 {
-    return m_doc ? PdfOps::annotations(m_doc.get(), page).toVariantList() : QVariantList();
+    return m_doc && !dynamicXfa() ? PdfOps::annotations(m_doc.get(), page).toVariantList() : QVariantList();
 }
 
 void Backend::setFieldText(int page, int id, const QString &text)
@@ -474,7 +601,7 @@ void Backend::removeAnnotation(int page, int index)
 
 void Backend::deletePage(int page)
 {
-    if (!m_doc)
+    if (!m_doc || refuseOnDynamicXfa())
         return;
     const QString out = nextVersionPath();
     const auto result = PdfOps::deletePages(m_versions[m_index], out, {page}, m_password);
@@ -487,7 +614,7 @@ void Backend::deletePage(int page)
 
 void Backend::rotatePage(int page, int degrees)
 {
-    if (!m_doc)
+    if (!m_doc || refuseOnDynamicXfa())
         return;
     const QString out = nextVersionPath();
     const auto result = PdfOps::rotatePage(m_versions[m_index], out, page, degrees, m_password);
@@ -500,7 +627,7 @@ void Backend::rotatePage(int page, int degrees)
 
 void Backend::movePage(int from, int to)
 {
-    if (!m_doc || from == to || to < 0 || to >= pageCount())
+    if (!m_doc || from == to || to < 0 || to >= pageCount() || refuseOnDynamicXfa())
         return;
     const QString out = nextVersionPath();
     const auto result = PdfOps::movePage(m_versions[m_index], out, from, to, m_password);
@@ -513,7 +640,7 @@ void Backend::movePage(int from, int to)
 
 void Backend::chooseInsert(int afterPage)
 {
-    if (!m_doc)
+    if (!m_doc || refuseOnDynamicXfa())
         return;
     m_insertAfter = afterPage;
     m_picker->openPdf("insert", tr("Insert pages from PDF"));
@@ -534,6 +661,7 @@ void Backend::insertFile(const QString &path, int afterPage)
 
 void Backend::undo()
 {
+    commitEngine();
     if (!canUndo() || busy())
         return;
     --m_index;
@@ -543,6 +671,7 @@ void Backend::undo()
 
 void Backend::redo()
 {
+    commitEngine();
     if (!canRedo() || busy())
         return;
     ++m_index;
@@ -552,7 +681,7 @@ void Backend::redo()
 
 QVariantList Backend::search(const QString &text) const
 {
-    return m_doc ? PdfOps::search(m_doc.get(), text).toVariantList() : QVariantList();
+    return m_doc && !dynamicXfa() ? PdfOps::search(m_doc.get(), text).toVariantList() : QVariantList();
 }
 
 void Backend::refreshCard()
@@ -571,6 +700,7 @@ void Backend::sign(const QVariantMap &params)
 {
     if (!m_doc || busy())
         return;
+    xfaKillFocus();
     const int index = params.value("certificate", m_preferred).toInt();
     if (index < 0 || index >= m_certificates.size()) {
         emit signingFinished(false, tr("Choose a certificate first."), false);
@@ -588,6 +718,13 @@ void Backend::sign(const QVariantMap &params)
     request.field = params.value("field").toString();
     request.page = params.value("page").toInt();
     request.rect = params.value("rect").toRectF();
+    // Acrobat draws a dynamic form from its template, so a stamp on the
+    // placeholder page would never show: sign the document invisibly.
+    if (dynamicXfa()) {
+        request.page = 0;
+        request.rect = QRectF();
+        request.field.clear();
+    }
     Signer::stamp(request, m_certificates[index]);
 
     setBusy(tr("Signing with your card…"));

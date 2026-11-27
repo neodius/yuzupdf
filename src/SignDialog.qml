@@ -11,6 +11,7 @@ AppDialog {
     modal: true
     closePolicy: backend.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
     title: target && target.field ? qsTr("Sign “%1”").arg(target.field)
+                                  : target && target.invisible ? qsTr("Sign document")
                                   : qsTr("Sign page %1").arg(target ? target.page + 1 : 1)
 
     property var target: null
@@ -98,6 +99,14 @@ AppDialog {
     ColumnLayout {
         width: parent.width
         spacing: 12
+
+        Label {
+            visible: dialog.target !== null && dialog.target.invisible === true
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: "#b8b8c0"
+            text: qsTr("This is a dynamic XFA form, which Acrobat redraws from the form itself, so the signature is added to the document without a stamp on the page. It shows in every reader's signature list.")
+        }
 
         RowLayout {
             spacing: 10

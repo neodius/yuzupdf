@@ -14,6 +14,7 @@
 #include "signer.h"
 
 class FilePicker;
+class XfaEngine;
 class PageRenderer;
 namespace Poppler {
 class Document;
@@ -33,6 +34,9 @@ class Backend : public QObject {
     Q_PROPERTY(QString pdfVersion READ pdfVersion NOTIFY documentChanged)
     Q_PROPERTY(bool xfa READ xfa NOTIFY documentChanged)
     Q_PROPERTY(QString xfaKind READ xfaKind NOTIFY documentChanged)
+    Q_PROPERTY(int xfaRevision READ xfaRevision NOTIFY xfaRevisionChanged)
+    Q_PROPERTY(bool xfaFocused READ xfaFocused NOTIFY xfaFocusChanged)
+    Q_PROPERTY(int xfaCursor READ xfaCursor NOTIFY xfaCursorChanged)
     Q_PROPERTY(bool encrypted READ encrypted NOTIFY documentChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
@@ -60,6 +64,11 @@ public:
     QString pdfVersion() const;
     bool xfa() const;
     QString xfaKind() const;
+    bool dynamicXfa() const;
+    int xfaRevision() const { return m_xfaRevision; }
+    bool xfaFocused() const;
+    int xfaCursor() const { return m_xfaCursor; }
+    QImage renderXfa(int page, int width);
     bool encrypted() const;
     bool canUndo() const { return m_index > 0; }
     bool canRedo() const { return m_index + 1 < m_versions.size(); }
@@ -108,6 +117,12 @@ public:
 
     Q_INVOKABLE QVariantList search(const QString &text) const;
 
+    // Pointer and keyboard input for a dynamic XFA form, in points from
+    // the page's top left. kind: press, release, move, double.
+    Q_INVOKABLE void xfaMouse(int page, const QString &kind, double x, double y, int button, int modifiers);
+    Q_INVOKABLE bool xfaKey(int page, int key, const QString &text, int modifiers);
+    Q_INVOKABLE void xfaKillFocus();
+
     Q_INVOKABLE void refreshCard();
     // params: certificate (index), pin, reason, location, and either field
     // (a signature field's name) or page and rect (normalized).
@@ -131,6 +146,9 @@ signals:
     void signingFinished(bool ok, const QString &message, bool badPin);
     void saved(const QString &path);
     void saveCancelled();
+    void xfaRevisionChanged();
+    void xfaFocusChanged();
+    void xfaCursorChanged();
 
 private:
     bool apply(const PdfOps::Result &result);
@@ -142,6 +160,9 @@ private:
     void refreshSignatures();
     void warnIfSigned();
     void writeTo(const QString &path);
+    bool openEngine(const QString &path);
+    void commitEngine();
+    bool refuseOnDynamicXfa();
 
     FilePicker *m_picker;
     PageRenderer *m_renderer;
@@ -158,6 +179,11 @@ private:
     int m_insertAfter = -1;
     bool m_signedHere = false;
     int m_xfaKind = 0; // Xfa::Kind of the open document
+    std::unique_ptr<XfaEngine> m_engine; // for dynamic XFA
+    QString m_enginePath;                // the version file the engine has open
+    bool m_engineDirty = false;          // committed field values not yet in a version
+    int m_xfaRevision = 0;
+    int m_xfaCursor = Qt::ArrowCursor;
     QString m_busyText;
     QVariantList m_signatures;
     QFutureWatcher<QVariantList> m_signatureWatcher;

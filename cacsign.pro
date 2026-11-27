@@ -15,7 +15,9 @@ HEADERS += \
     src/signer.h \
     src/theme.h \
     src/translator.h \
-    src/xfa.h
+    src/xfa.h \
+    src/xfaengine.h \
+    src/xfapageprovider.h
 
 SOURCES += \
     src/main.cpp \
@@ -27,6 +29,9 @@ SOURCES += \
     src/signer.cpp \
     src/theme.cpp \
     src/translator.cpp \
-    src/xfa.cpp
+    src/xfa.cpp \
+    src/xfaengine.cpp
 
 RESOURCES += src/resources.qrc
+
+include(deps.pri)

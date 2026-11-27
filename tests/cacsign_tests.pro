@@ -8,6 +8,8 @@ INCLUDEPATH += ../src
 DEFINES += FIXTURE=\\\"$$PWD/fixtures/form.pdf\\\" FIXTURE_DIR=\\\"$$PWD/fixtures\\\"
 
 HEADERS += ../src/backend.h ../src/filepicker.h ../src/pagerenderer.h ../src/pdfops.h ../src/signer.h \
-           ../src/theme.h ../src/translator.h ../src/xfa.h
+           ../src/theme.h ../src/translator.h ../src/xfa.h ../src/xfaengine.h
 SOURCES += cacsign_tests.cpp ../src/backend.cpp ../src/pagerenderer.cpp ../src/pdfops.cpp ../src/signer.cpp \
-           ../src/theme.cpp ../src/translator.cpp ../src/xfa.cpp
+           ../src/theme.cpp ../src/translator.cpp ../src/xfa.cpp ../src/xfaengine.cpp
+
+include(../deps.pri)

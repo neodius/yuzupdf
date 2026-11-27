@@ -32,13 +32,18 @@ ApplicationWindow {
     property int currentPage: view.currentPage
     property bool quitting: false
     property bool savingSignature: false // Save As opened by a finished signature
-    property var afterSave: null         // what to do once a save asked for by the discard dialog lands
+    property var afterSave: null
+    property int xfaPage: 0              // the dynamic XFA page last clicked         // what to do once a save asked for by the discard dialog lands
 
     readonly property bool modalOpen: signDialog.visible || passwordDialog.visible || textDialog.visible
                                       || discardDialog.visible || helpVisible
     // Single-key shortcuts stand down while the user is typing.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem !== undefined
-                                   && ("cursorPosition" in activeFocusItem)
+                                   && (("cursorPosition" in activeFocusItem)
+                                       || (activeFocusItem === xfaKeys && backend.xfaFocused))
+    readonly property bool dynamicXfa: backend.xfaKind === "dynamic"
+
+    function focusXfa() { xfaKeys.forceActiveFocus() }
     readonly property bool keysFree: !modalOpen && !typing
     readonly property bool docKeys: keysFree && backend.loaded && !backend.busy
 
@@ -50,6 +55,14 @@ ApplicationWindow {
     }
 
     function setTool(name) {
+        if (dynamicXfa && name !== "select" && name !== "sign") {
+            toast(qsTr("Annotations aren't available on dynamic XFA forms; Acrobat redraws their pages from the form."), false)
+            return
+        }
+        if (dynamicXfa && name === "sign") {
+            signDialog.openFor({ page: currentPage, invisible: true })
+            return
+        }
         tool = (tool === name && name !== "select") ? "select" : name
         selected = null
     }
@@ -59,6 +72,10 @@ ApplicationWindow {
     // Space: sign the next empty signature field, or place a new stamp.
     function primaryAction() {
         if (!backend.loaded) { backend.chooseFile(); return }
+        if (dynamicXfa) {
+            signDialog.openFor({ page: currentPage, invisible: true })
+            return
+        }
         if (unsignedFields.length > 0) {
             const f = unsignedFields[0]
             view.ensureVisible(f.page, f.rect)
@@ -285,6 +302,17 @@ ApplicationWindow {
     }
 
     SignDialog { id: signDialog }
+
+    // Keys for a dynamic XFA field while it has the focus. Shortcuts stand
+    // down then (see typing), so letters, Tab, and Enter reach the form.
+    Item {
+        id: xfaKeys
+        objectName: "xfaKeys"
+        Keys.onPressed: function (event) {
+            if (backend.xfaKey(win.xfaPage, event.key, event.text, event.modifiers))
+                event.accepted = true
+        }
+    }
 
     TextEntryDialog { id: textDialog }
 

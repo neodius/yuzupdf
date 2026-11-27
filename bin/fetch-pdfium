@@ -1,0 +1,38 @@
+#!/bin/sh
+# Downloads the PDFium build pinned in deps/pdfium.json (bblanchon's
+# pdfium-binaries, with V8 and XFA) into third_party/pdfium, checking its
+# SHA-256. Does nothing when that exact build is already there.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+PIN="$ROOT/deps/pdfium.json"
+DEST="$ROOT/third_party/pdfium"
+
+field() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$PIN" "$1"; }
+TAG="$(field tag)"
+ASSET="$(field asset)"
+SHA="$(field sha256)"
+
+if [ -f "$DEST/.pinned" ] && [ "$(cat "$DEST/.pinned")" = "$TAG $SHA" ]; then
+  exit 0
+fi
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+echo "Fetching PDFium $TAG ($ASSET)"
+curl -fsSL -o "$WORK/pdfium.tgz" "https://github.com/bblanchon/pdfium-binaries/releases/download/$TAG/$ASSET"
+echo "$SHA  $WORK/pdfium.tgz" | sha256sum -c --quiet - || {
+  echo "PDFium download doesn't match the pinned checksum; refusing to use it." >&2
+  exit 1
+}
+mkdir -p "$WORK/x"
+tar -xzf "$WORK/pdfium.tgz" -C "$WORK/x"
+grep -q "pdf_enable_xfa = true" "$WORK/x/args.gn" || {
+  echo "That PDFium build has no XFA support." >&2
+  exit 1
+}
+rm -rf "$DEST"
+mkdir -p "$(dirname "$DEST")"
+mv "$WORK/x" "$DEST"
+echo "$TAG $SHA" > "$DEST/.pinned"
+echo "PDFium $TAG ready in $DEST"
