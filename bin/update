@@ -162,7 +162,7 @@ grep -E "^Totals" $LOGS/test.log | sed 's/^/    /'
 
 if [ "$PDFIUM_BUMPED" = 1 ]; then
   git add deps/pdfium.json
-  git commit -q -m "Update PDFium to $NEW_TAG"
+  git diff --cached --quiet -- deps/pdfium.json || git commit -q -m "Update PDFium to $NEW_TAG"
   note "committed the new PDFium pin"
   if git_remote push -q origin "$BRANCH" 2>/dev/null; then
     note "pushed to GitHub"
@@ -174,6 +174,11 @@ say "Packaging"
 cd pkgbuild
 rm -f ./*.pkg.tar.zst
 makepkg -f >$LOGS/package.log 2>&1 || { tail -20 $LOGS/package.log >&2; exit 1; }
+# makepkg writes the computed version into PKGBUILD; drop that line change
+# (and only that), so the checkout doesn't look modified.
+if [ -z "$(git diff -U0 PKGBUILD | grep '^[-+][^-+]' | grep -v '^[-+]pkgver=')" ]; then
+  git checkout -q -- PKGBUILD
+fi
 PKG="$(ls -1 yuzupdf-[0-9]*.pkg.tar.zst | grep -v debug | head -1)"
 if [ "$INSTALL" = 0 ]; then
   say "Built $PWD/$PKG (not installed)"

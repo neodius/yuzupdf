@@ -99,6 +99,36 @@ yuzupdf skill install                    # teach coding agents these commands
 
 The PIN is only ever read from stdin. `--password-stdin` opens encrypted PDFs.
 
+## Updating
+
+YuzuPDF is built from this checkout against the libraries on your system,
+with its own copy of PDFium, so three things can move under it: your
+changes and commits on GitHub, a new PDFium release, and Arch upgrading
+Poppler, NSS, or Qt (which it links directly, so those need a rebuild).
+
+```sh
+bin/update            # pull, move PDFium to its newest release, rebuild, test, package, install
+bin/update --check    # just report what's out of date (exit 10 when something is)
+```
+
+`bin/update` verifies a new PDFium against the SHA-256 GitHub publishes,
+rolls it back if the tests fail, and installs nothing unless every test
+passes. It only fast-forwards from GitHub; if you have local commits that
+GitHub doesn't, it stops and leaves merging to you. Uncommitted changes are
+built in.
+
+In the app, **Update** (or `U`) shows what this build has against what's
+out now and opens `bin/update` in a terminal; a dot on it means something
+is out of date. `yuzupdf --version` prints what it was built with. You're
+also told without opening it:
+
+- after a pacman upgrade of Poppler, NSS, or Qt, a desktop notification
+  says YuzuPDF needs a rebuild (a pacman hook);
+- once a day, `yuzupdf-update-check.timer` checks GitHub and PDFium and
+  notifies with an **Update now** button. It's enabled for every user from
+  their next login; start it now with
+  `systemctl --user start yuzupdf-update-check.timer`.
+
 ## Building
 
 ```sh

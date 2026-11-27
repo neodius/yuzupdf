@@ -4,4 +4,8 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 "$ROOT/bin/build"
 cd "$ROOT/pkgbuild"
-exec makepkg -fsi "$@"
+makepkg -fsi "$@"
+# makepkg writes the computed version into PKGBUILD; keep the checkout clean.
+if [ -z "$(git diff -U0 PKGBUILD | grep '^[-+][^-+]' | grep -v '^[-+]pkgver=')" ]; then
+  git checkout -q -- PKGBUILD
+fi
