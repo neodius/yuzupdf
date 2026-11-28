@@ -16,6 +16,12 @@ public:
     // carrying the tag it was started with.
     virtual void openPdf(const QString &tag, const QString &title) = 0;
     virtual void savePdf(const QString &tag, const QString &title, const QString &suggestedPath) = 0;
+    // A PNG or JPEG picture.
+    virtual void openImage(const QString &tag, const QString &title)
+    {
+        Q_UNUSED(title)
+        emit failed(tag, tr("There's no file dialog for pictures."));
+    }
 
 signals:
     void picked(const QString &tag, const QString &path);

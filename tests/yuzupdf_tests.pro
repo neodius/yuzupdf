@@ -8,8 +8,10 @@ INCLUDEPATH += ../src
 DEFINES += FIXTURE=\\\"$$PWD/fixtures/form.pdf\\\" FIXTURE_DIR=\\\"$$PWD/fixtures\\\"
 
 HEADERS += ../src/backend.h ../src/filepicker.h ../src/pagerenderer.h ../src/pdfops.h ../src/signer.h \
-           ../src/theme.h ../src/translator.h ../src/xfa.h ../src/xfaengine.h ../src/updater.h ../src/appsetup.h
+           ../src/theme.h ../src/translator.h ../src/xfa.h ../src/xfaengine.h ../src/updater.h ../src/appsetup.h ../src/signaturelooks.h ../src/signfield.h
 SOURCES += yuzupdf_tests.cpp ../src/backend.cpp ../src/pagerenderer.cpp ../src/pdfops.cpp ../src/signer.cpp \
-           ../src/theme.cpp ../src/translator.cpp ../src/xfa.cpp ../src/xfaengine.cpp ../src/updater.cpp ../src/appsetup.cpp
+           ../src/theme.cpp ../src/translator.cpp ../src/xfa.cpp ../src/xfaengine.cpp ../src/updater.cpp ../src/appsetup.cpp ../src/signaturelooks.cpp ../src/signfield.cpp
+
+RESOURCES += ../src/fonts.qrc
 
 include(../deps.pri)

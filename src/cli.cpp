@@ -16,6 +16,7 @@
 #include <poppler-qt6.h>
 
 #include "pdfops.h"
+#include "signaturelooks.h"
 #include "signer.h"
 #include "xfa.h"
 #include "updater.h"
@@ -39,7 +40,7 @@ struct Args {
 };
 
 // Options that take a value; everything else starting with -- is a flag.
-const QSet<QString> valued{"--field", "--page", "--rect", "--cert", "--reason", "--location", "--delete",
+const QSet<QString> valued{"--field", "--page", "--rect", "--cert", "--reason", "--location", "--look", "--delete",
                            "--rotate", "--move", "--insert"};
 
 Args parse(const QStringList &raw)
@@ -120,11 +121,12 @@ QString usage()
         "  yuzupdf pages IN OUT --delete 2,5 | --rotate 3:90 | --move 4:1 | --insert other.pdf:2\n"
         "  yuzupdf certs [--json]              card reader status and signing certificates\n"
         "  yuzupdf sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H | --invisible]\n"
-        "                     [--cert NICKNAME] [--reason TEXT] [--location TEXT]\n"
+        "                     [--cert NICKNAME] [--reason TEXT] [--location TEXT] [--look typed|drawn|image]\n"
         "  yuzupdf skill install               install the agent skill for these commands\n"
         "  yuzupdf update-check [--notify]     is this build current? (exit 10 when not; bin/update fixes it)\n"
         "\n"
         "Pages are 1-based. --rect is in points from the top-left corner of the page.\n"
+        "--look draws the signature saved in the window (Sign, then Set up) beside the details.\n"
         "Add --password-stdin to read an encrypted PDF's password from stdin (after the PIN when signing).\n"
         "Every command takes --json and exits 0 on success, 1 on failure, with errors on stderr.\n");
 }
@@ -354,6 +356,13 @@ int sign(const Args &args)
     request.reason = args.option("--reason");
     request.location = args.option("--location");
     request.field = args.option("--field");
+    const QString look = args.option("--look");
+    if (!look.isEmpty() && !QStringList{"standard", "typed", "drawn", "image"}.contains(look))
+        return fail(args, QString("--look is typed, drawn, or image."));
+    SignatureLooks looks;
+    if (!looks.ready(look))
+        return fail(args, QString("There's no %1 signature saved yet; set it up in the window under Sign.").arg(look));
+    QSizeF box; // the stamp's size in points
 
     QString error;
     auto doc = PdfOps::load(request.input, request.documentPassword, &error);
@@ -372,12 +381,28 @@ int sign(const Args &args)
             if (r.size() != 4)
                 r = {size.width() - 252, size.height() - 108, 216, 72}; // bottom right, 3in x 1in
             request.rect = QRectF(r[0] / size.width(), r[1] / size.height(), r[2] / size.width(), r[3] / size.height());
+            box = QSizeF(r[2], r[3]);
+        }
+    } else {
+        for (const auto &value : PdfOps::fields(doc.get())) {
+            const QJsonObject f = value.toObject();
+            if (f.value("name").toString() != request.field)
+                continue;
+            const QSizeF size = doc->page(f.value("page").toInt())->pageSizeF();
+            const QJsonObject r = f.value("rect").toObject();
+            box = QSizeF(r.value("w").toDouble() * size.width(), r.value("h").toDouble() * size.height());
         }
     }
     doc.reset();
     Signer::stamp(request, list[chosen]);
 
     QTemporaryDir dir;
+    if (!look.isEmpty() && look != "standard" && !box.isEmpty()) {
+        SignatureLooks::registerFonts();
+        request.imagePath = dir.filePath("look.png");
+        if (!looks.cardAppearance(look, box, request.text).save(request.imagePath, "PNG"))
+            return fail(args, QString("The signature's look couldn't be prepared."));
+    }
     request.output = dir.filePath("signed.pdf");
     auto result = Signer::sign(request);
     if (result.ok)

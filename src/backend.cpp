@@ -27,6 +27,8 @@ Backend::Backend(FilePicker *picker, PageRenderer *renderer, QObject *parent)
             writeTo(path);
         else if (tag == "insert")
             insertFile(path, m_insertAfter);
+        else if (tag == "signature-image")
+            emit signatureImagePicked(path);
     });
     connect(m_picker, &FilePicker::failed, this, [this](const QString &tag, const QString &message) {
         emit errorOccurred(message);
@@ -754,6 +756,84 @@ void Backend::sign(const QVariantMap &params)
     }
     Signer::stamp(request, m_certificates[index]);
 
+    // A typed, drawn, or imported look: the signature beside the details,
+    // composed at the box's size and drawn as the box's picture.
+    const QString look = params.value("look").toString();
+    if (!request.rect.isNull() || !request.field.isEmpty()) {
+        if (!look.isEmpty() && look != "standard") {
+            if (!m_looks.ready(look)) {
+                emit signingFinished(false, tr("Set up your signature's look first (Sign, then Set up)."), false);
+                return;
+            }
+            int page = 0;
+            QRectF box;
+            QString error;
+            if (!signatureBox(params, &page, &box, &error)) {
+                emit signingFinished(false, error, false);
+                return;
+            }
+            const QSizeF points = pageSize(page);
+            const QSizeF size(box.width() * points.width(), box.height() * points.height());
+            request.imagePath = m_work->filePath(QString("look-%1.png").arg(++m_versionCounter));
+            if (!m_looks.cardAppearance(look, size, request.text).save(request.imagePath, "PNG")) {
+                emit signingFinished(false, tr("The signature's look couldn't be prepared."), false);
+                return;
+            }
+        }
+    }
+
     setBusy(tr("Signing with your card…"));
     m_signWatcher.setFuture(QtConcurrent::run([request] { return Signer::sign(request); }));
+}
+
+bool Backend::signatureBox(const QVariantMap &params, int *page, QRectF *rect, QString *error) const
+{
+    const QString field = params.value("field").toString();
+    if (field.isEmpty()) {
+        *page = params.value("page").toInt();
+        *rect = params.value("rect").toRectF().normalized();
+        if (*page < 0 || *page >= pageCount() || rect->isEmpty()) {
+            *error = tr("Drag out the box where the signature goes.");
+            return false;
+        }
+        return true;
+    }
+    for (const auto &value : PdfOps::fields(m_doc.get())) {
+        const QJsonObject f = value.toObject();
+        if (f.value("name").toString() != field)
+            continue;
+        const QJsonObject r = f.value("rect").toObject();
+        *page = f.value("page").toInt();
+        *rect = QRectF(r.value("x").toDouble(), r.value("y").toDouble(), r.value("w").toDouble(), r.value("h").toDouble());
+        return true;
+    }
+    *error = tr("There is no signature field named %1.").arg(field);
+    return false;
+}
+
+void Backend::addPlainSignature(const QVariantMap &params)
+{
+    if (!m_doc || busy() || refuseOnDynamicXfa())
+        return;
+    const QString look = params.value("look").toString();
+    if (look.isEmpty() || look == "standard" || !m_looks.ready(look)) {
+        emit errorOccurred(tr("Set up your signature first: type it, draw it, or import a picture of it."));
+        return;
+    }
+    int page = 0;
+    QRectF box;
+    QString error;
+    if (!signatureBox(params, &page, &box, &error)) {
+        emit errorOccurred(error);
+        return;
+    }
+    const QSizeF points = pageSize(page);
+    const QImage picture = m_looks.plainAppearance(look, QSizeF(box.width() * points.width(), box.height() * points.height()));
+    if (apply(PdfOps::addImageStamp(m_doc.get(), page, box, picture, tr("Signature"))))
+        emit notice(tr("Signature added. It's a picture of your signature, not a digital one; sign with your card for that."));
+}
+
+void Backend::chooseSignatureImage()
+{
+    m_picker->openImage("signature-image", tr("Choose a picture of your signature"));
 }

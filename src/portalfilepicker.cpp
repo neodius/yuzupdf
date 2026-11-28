@@ -69,6 +69,15 @@ void PortalFilePicker::openPdf(const QString &tag, const QString &title)
             {{"filters", QVariant::fromValue(filters)}, {"current_filter", QVariant::fromValue(filters.first())}});
 }
 
+void PortalFilePicker::openImage(const QString &tag, const QString &title)
+{
+    const QList<Filter> filters{{tr("Pictures"),
+                                 {{0, "*.png"}, {0, "*.PNG"}, {0, "*.jpg"}, {0, "*.jpeg"}, {0, "*.JPG"},
+                                  {1, "image/png"}, {1, "image/jpeg"}}}};
+    request("OpenFile", tag, title,
+            {{"filters", QVariant::fromValue(filters)}, {"current_filter", QVariant::fromValue(filters.first())}});
+}
+
 void PortalFilePicker::savePdf(const QString &tag, const QString &title, const QString &suggestedPath)
 {
     const QFileInfo suggested(suggestedPath);

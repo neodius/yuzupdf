@@ -41,7 +41,8 @@ AppDialog {
             certificate: certificate.currentIndex,
             pin: pin.text,
             reason: reason.editText,
-            location: location.text
+            location: location.text,
+            look: dialog.showsLook ? win.signLook : "standard"
         }
         if (target.field) params.field = target.field
         else { params.page = target.page; params.rect = target.rect }
@@ -61,7 +62,10 @@ AppDialog {
     }
 
     readonly property bool haveCertificates: backend.certificates.length > 0
-    readonly property bool canSign: haveCertificates && certificate.currentIndex >= 0 && pin.text.length >= 4 && !backend.busy
+    // Dynamic forms are signed without a box, so they have no look.
+    readonly property bool showsLook: target !== null && target.invisible !== true
+    readonly property bool lookOk: !showsLook || win.signLook === "standard" || win.lookReady(win.signLook)
+    readonly property bool canSign: haveCertificates && certificate.currentIndex >= 0 && pin.text.length >= 4 && !backend.busy && lookOk
 
     Settings {
         id: settings
@@ -197,6 +201,51 @@ AppDialog {
             id: location
             Layout.fillWidth: true
             placeholderText: qsTr("Location (optional)")
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: dialog.showsLook
+            spacing: 8
+            Label { text: qsTr("Look"); color: "#9a9aa2" }
+            ComboBox {
+                id: lookChoice
+                Layout.preferredWidth: 150
+                readonly property var looks: ["standard", "typed", "drawn", "image"]
+                model: [qsTr("Standard"), qsTr("Typed"), qsTr("Drawn"), qsTr("Image")]
+                currentIndex: Math.max(0, looks.indexOf(win.signLook))
+                onActivated: function (i) {
+                    win.setSignLook(looks[i])
+                    currentIndex = Qt.binding(() => Math.max(0, looks.indexOf(win.signLook)))
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 40
+                radius: Math.min(4, theme.radius)
+                color: "white"
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    fillMode: Image.PreserveAspectFit
+                    visible: win.signLook !== "standard" && win.lookReady(win.signLook)
+                    cache: false
+                    source: visible ? "image://signature/%1/%2".arg(win.signLook).arg(backend.looks.revision) : ""
+                }
+                Label {
+                    anchors.centerIn: parent
+                    visible: win.signLook === "standard" || !win.lookReady(win.signLook)
+                    color: "#55555c"
+                    font.pixelSize: 11
+                    text: win.signLook === "standard" ? qsTr("Your name and the signing details") : qsTr("Not set up yet")
+                }
+            }
+            Button {
+                text: qsTr("Set up…")
+                flat: true
+                visible: win.signLook !== "standard"
+                onClicked: lookSetup.openFor(win.signLook)
+            }
         }
 
         TextField {

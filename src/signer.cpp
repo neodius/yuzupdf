@@ -1,4 +1,5 @@
 #include "signer.h"
+#include "signfield.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -423,6 +424,13 @@ PdfOps::Result sign(const Request &request)
     data.setLocation(request.location);
     data.setSignatureLeftText(request.leftText);
     data.setSignatureText(request.text);
+    // With a picture, the picture is the whole look (it carries the details
+    // itself); Poppler still needs some text to draw it, so a space.
+    if (!request.imagePath.isEmpty()) {
+        data.setImagePath(request.imagePath);
+        data.setSignatureLeftText(QString());
+        data.setSignatureText(" ");
+    }
     data.setFontSize(8);
     data.setLeftFontSize(13);
     data.setFontColor(Qt::black);
@@ -445,6 +453,11 @@ PdfOps::Result sign(const Request &request)
     if (card.verified)
         armPin(request.pin);
     auto disarm = qScopeGuard([] { disarmPin(); });
+
+    // poppler-qt6 draws pictures only into new boxes; an existing field with
+    // a picture goes through Poppler's core API instead.
+    if (!request.field.isEmpty() && !request.imagePath.isEmpty())
+        return signFieldWithImage(request);
 
     if (!request.field.isEmpty()) {
         for (int i = 0; i < doc->numPages(); ++i) {

@@ -554,6 +554,24 @@ Result addInk(Poppler::Document *doc, int pageIndex, const QList<QVector<QPointF
     return {};
 }
 
+Result addImageStamp(Poppler::Document *doc, int pageIndex, const QRectF &rect, const QImage &image,
+                     const QString &contents)
+{
+    Result error;
+    auto page = pageAt(doc, pageIndex, &error);
+    if (!page)
+        return error;
+    if (image.isNull())
+        return Result::failure(QObject::tr("There's no picture to put on the page."));
+    auto stamp = std::make_unique<Poppler::StampAnnotation>();
+    stamp->setBoundary(rect.normalized());
+    stamp->setAuthor(authorName());
+    stamp->setContents(contents);
+    stamp->setStampCustomImage(image);
+    page->addAnnotation(stamp.get());
+    return {};
+}
+
 Result removeAnnotation(Poppler::Document *doc, int pageIndex, int index)
 {
     Result error;

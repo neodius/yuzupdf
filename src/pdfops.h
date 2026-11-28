@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QImage>
+
 // Everything yuzupdf does to a PDF, without a window: loading, saving edits,
 // page operations through qpdf, and reading forms and signatures. The GUI, the
 // command line, and the tests all go through here.
@@ -64,6 +66,10 @@ Result addFreeText(Poppler::Document *doc, int page, const QRectF &rect, const Q
                    double fontSize = 12);
 Result addInk(Poppler::Document *doc, int page, const QList<QVector<QPointF>> &paths, const QString &color,
               double width = 2);
+// A picture on the page (a plain signature): a stamp annotation that
+// draws `image` across `rect` (normalized).
+Result addImageStamp(Poppler::Document *doc, int page, const QRectF &rect, const QImage &image,
+                     const QString &contents = QString());
 Result removeAnnotation(Poppler::Document *doc, int page, int index);
 
 // Signatures, validated offline (no OCSP or AIA fetching), so checking a file

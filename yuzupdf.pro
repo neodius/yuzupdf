@@ -19,7 +19,9 @@ HEADERS += \
     src/xfaengine.h \
     src/xfapageprovider.h \
     src/updater.h \
-    src/appsetup.h
+    src/appsetup.h \
+    src/signaturelooks.h \
+    src/signfield.h
 
 SOURCES += \
     src/main.cpp \
@@ -34,8 +36,10 @@ SOURCES += \
     src/xfa.cpp \
     src/xfaengine.cpp \
     src/updater.cpp \
-    src/appsetup.cpp
+    src/appsetup.cpp \
+    src/signaturelooks.cpp \
+    src/signfield.cpp
 
-RESOURCES += src/resources.qrc
+RESOURCES += src/resources.qrc src/fonts.qrc
 
 include(deps.pri)

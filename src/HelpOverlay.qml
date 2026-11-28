@@ -23,7 +23,7 @@ Rectangle {
             ["U", qsTr("Updates")] ] },
         { title: qsTr("Signing"), keys: [
             ["Space", qsTr("Sign the next empty signature field, or place a new signature")],
-            ["S", qsTr("Signature tool: click or drag where it goes")],
+            ["S", qsTr("Signature tool: drag out the box where it goes")],
             ["Enter", qsTr("Place the signature in the middle of the page")],
             ["G", qsTr("Signatures panel")] ] },
         { title: qsTr("Actions (the left rail)"), keys: [

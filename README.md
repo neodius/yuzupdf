@@ -33,8 +33,8 @@ edit breaks, so Acrobat doesn't warn about it.
 ## Signing with a CAC or PIV card
 
 Plug in a reader, insert your card, and press **Space**. Once the PIN is accepted and the signature is in the document, Save As opens so you can keep the signed copy. YuzuPDF signs the
-next empty signature field, or lets you place a new signature by clicking
-where it goes. Pick the certificate (the *PIV Authentication* one, issued by a DOD ID CA,
+next empty signature field, or lets you place a new signature by dragging
+out its box. Pick the certificate (the *PIV Authentication* one, issued by a DOD ID CA,
 is chosen for you, as DoD guidance says; YuzuPDF remembers what you pick), optionally a reason and location, and enter your PIN.
 
 What it needs, all in Omarchy or one install away:
@@ -48,6 +48,30 @@ browser's. Signatures made by others show **Signature intact, signer not
 verified** until the issuer's roots are trusted on this machine. For DoD
 signatures, install the DoD PKI root certificates (from DISA's PKI/PKE site)
 into the system store with `sudo trust anchor --store <cert>`.
+
+### How a signature looks
+
+Under **Sign**, pick **Card** or **Plain**, and a look:
+
+- **Standard**: your name and the signing details, as Acrobat draws a CAC
+  signature (card only).
+- **Typed**: your name in one of three handwriting fonts (Dancing Script,
+  Great Vibes, Caveat; bundled, open-licensed).
+- **Drawn**: drawn with the mouse, touchpad, or a pen.
+- **Image**: a photo or scan of your signature; a white background can be
+  made transparent.
+
+**Set up…** makes the typed, drawn, or image signature once; YuzuPDF keeps it
+in `~/.local/share/yuzupdf/signature/` (readable only by you) for every
+signature after, until you change it or press **Forget**.
+
+A **Card** signature with a typed, drawn, or image look is still a full
+digital signature, signed with your card and PIN; the look is drawn beside
+the "Digitally signed by" details. A **Plain** signature needs no card: it
+puts just the picture of your signature on the page, like Acrobat's Fill &
+Sign. It isn't a digital signature and proves nothing about who added it, so
+use the card when the form needs a real one. A plain signature can be
+selected and deleted like any annotation.
 
 Signing a document that's already signed adds the new signature after the
 old ones, so they stay valid, and the same goes for filling or annotating it
@@ -68,7 +92,7 @@ and Exit.
 | --- | --- |
 | `F10` | The yuzu menu |
 | `Space` | Sign the next empty signature field, or place a new signature |
-| `S` | Sign, placing a signature where you click or drag |
+| `S` | Sign, placing a signature in the box you drag out |
 | `Enter` | (placing a signature) Put it in the middle of the page |
 | `G` | Signatures panel |
 | `V` / `Esc` | Select: fill forms, select annotations |
@@ -105,6 +129,7 @@ yuzupdf pages in.pdf out.pdf --delete 2,5      # or --rotate 3:90, --move 4:1, -
 yuzupdf verify signed.pdf                # exit 1 unless every signature is valid
 yuzupdf certs                            # card reader state and signing certificates
 yuzupdf sign in.pdf out.pdf --pin-stdin --field RequesterSignature --reason "I approve this document"
+yuzupdf sign in.pdf out.pdf --pin-stdin --page 2 --rect 300,640,216,72 --look drawn   # your saved look
 yuzupdf skill install                    # teach coding agents these commands
 ```
 

@@ -120,8 +120,50 @@ Flickable {
                 enabled: backend.loaded; onClicked: win.primaryAction() }
             OptionButton { iconPath: Icons.place; label: qsTr("Place signature"); key: "S"; visible: !win.dynamicXfa
                 active: win.tool === "sign"; onClicked: win.tool = win.tool === "sign" ? "select" : "sign" }
+            Divider { visible: !win.dynamicXfa }
+            // With the card (a digital signature) or a plain picture of it.
+            OptionButton { iconPath: Icons.card; label: qsTr("Card"); visible: !win.dynamicXfa
+                active: win.signKind === "card"; onClicked: win.setSignKind("card") }
+            OptionButton { iconPath: Icons.picture; label: qsTr("Plain"); visible: !win.dynamicXfa
+                active: win.signKind === "plain"; onClicked: win.setSignKind("plain") }
+            Divider { visible: !win.dynamicXfa }
+            ComboBox {
+                id: lookMenu
+                visible: !win.dynamicXfa
+                Layout.preferredWidth: 128
+                Layout.preferredHeight: 36
+                readonly property var looks: ["standard", "typed", "drawn", "image"]
+                // Plain signatures need a look of their own; Standard is the card's.
+                model: [qsTr("Standard"), qsTr("Typed"), qsTr("Drawn"), qsTr("Image")]
+                currentIndex: Math.max(0, looks.indexOf(win.signLook))
+                onActivated: function (i) {
+                    win.setSignLook(looks[i])
+                    currentIndex = Qt.binding(() => Math.max(0, looks.indexOf(win.signLook)))
+                }
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: qsTr("How the signature looks")
+            }
+            Rectangle {
+                // The chosen look, small.
+                visible: !win.dynamicXfa && win.signLook !== "standard" && win.lookReady(win.signLook)
+                Layout.preferredWidth: 84
+                Layout.preferredHeight: 28
+                radius: Math.min(4, theme.radius)
+                color: "white"
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 3
+                    fillMode: Image.PreserveAspectFit
+                    cache: false
+                    source: parent.visible ? "image://signature/%1/%2".arg(win.signLook).arg(backend.looks.revision) : ""
+                }
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: lookSetup.openFor(win.signLook) }
+            }
+            OptionButton { iconPath: Icons.settings; label: qsTr("Set up…"); visible: !win.dynamicXfa
+                onClicked: lookSetup.openFor(win.signLook === "standard" ? "typed" : win.signLook) }
             Divider {}
-            OptionButton { iconPath: Icons.panel; label: qsTr("Signatures panel"); key: "G"; active: win.signaturesVisible
+            OptionButton { iconPath: Icons.panel; label: qsTr("Signatures"); key: "G"; active: win.signaturesVisible
                 onClicked: win.signaturesVisible = !win.signaturesVisible }
             OptionButton { iconPath: Icons.verify; label: qsTr("Verify"); onClicked: { backend.verifySignatures(); win.signaturesVisible = true } }
         }

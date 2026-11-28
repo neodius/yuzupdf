@@ -16,6 +16,7 @@
 #include "translator.h"
 #include "updater.h"
 #include "appsetup.h"
+#include "signaturelooks.h"
 #include <QDateTime>
 #include <QSettings>
 #include <QTimer>
@@ -51,6 +52,7 @@ int main(int argc, char *argv[])
     app.setWindowIcon(QIcon::fromTheme("yuzupdf"));
 
     QQuickStyle::setStyle("Material");
+    SignatureLooks::registerFonts();
 
     Theme theme;
     PortalFilePicker picker;
@@ -60,6 +62,7 @@ int main(int argc, char *argv[])
     Updater updater; // before the engine, so it outlives the QML that uses it
     QQmlApplicationEngine engine;
     registerPageProviders(engine, backend, renderer);
+    engine.addImageProvider("signature", new SignatureImageProvider(backend.looks()));
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);

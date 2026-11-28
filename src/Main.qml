@@ -50,6 +50,57 @@ ApplicationWindow {
         property alias railExpanded: rail.expanded
     }
 
+    // How signatures are made: "card" (signed with the CAC or PIV card) or
+    // "plain" (a picture of the signature, no card); and how they look:
+    // standard (card only), typed, drawn, or image.
+    property alias signKind: signSettings.kind
+    property alias signLook: signSettings.look
+    Settings {
+        id: signSettings
+        category: "signatureLook"
+        property string kind: "card"
+        property string look: "standard"
+    }
+    function setSignKind(kind) {
+        signKind = kind
+        if (kind === "plain" && signLook === "standard")
+            signLook = lookReady("drawn") ? "drawn" : lookReady("image") ? "image" : "typed"
+    }
+    // Picking a look that isn't made yet opens its setup.
+    function setSignLook(look) {
+        if (look === "standard" && signKind === "plain") {
+            toast(qsTr("A plain signature is a picture of your signature: type it, draw it, or use an image."), false)
+            return
+        }
+        signLook = look
+        if (!lookReady(look))
+            lookSetup.openFor(look)
+    }
+    // Reads revision so bindings that call this follow changes.
+    function lookReady(look) { return backend.looks.revision >= 0 && backend.looks.ready(look) }
+
+    // A signature into a field ({field, page}) or a new box ({page, rect}),
+    // the kind and look chosen under Sign.
+    function signAt(target) {
+        if (dynamicXfa || target.invisible) {
+            signDialog.openFor(target)
+            return
+        }
+        if (signKind === "plain") {
+            if (!lookReady(signLook)) {
+                lookSetup.openFor(signLook, target)
+                return
+            }
+            const params = { look: signLook }
+            if (target.field) params.field = target.field
+            else { params.page = target.page; params.rect = target.rect }
+            backend.addPlainSignature(params)
+            tool = "select"
+            return
+        }
+        signDialog.openFor(target)
+    }
+
     // Picking an action on the rail shows its options; the annotation
     // actions also arm their tool, the others leave the pointer selecting.
     function setSection(name) {
@@ -75,7 +126,7 @@ ApplicationWindow {
     property var afterSave: null
     property int xfaPage: 0              // the dynamic XFA page last clicked         // what to do once a save asked for by the discard dialog lands
 
-    readonly property bool modalOpen: signDialog.visible || passwordDialog.visible || textDialog.visible || updateDialog.visible
+    readonly property bool modalOpen: signDialog.visible || lookSetup.visible || passwordDialog.visible || textDialog.visible || updateDialog.visible
                                       || discardDialog.visible || helpVisible
     // Single-key shortcuts stand down while the user is typing.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem !== undefined
@@ -90,8 +141,18 @@ ApplicationWindow {
     readonly property var unsignedFields: {
         const list = []
         for (const s of backend.signatures)
-            if (!s.signed) list.push(s)
+            if (!s.signed && !coveredByPicture(s)) list.push(s)
         return list
+    }
+
+    // A plain signature already sits on this empty field.
+    function coveredByPicture(field) {
+        if (backend.generation < 0 || !field.rect) return false
+        const cx = field.rect.x + field.rect.w / 2, cy = field.rect.y + field.rect.h / 2
+        for (const a of backend.annotations(field.page))
+            if (a.type === "stamp" && cx >= a.rect.x && cx <= a.rect.x + a.rect.w && cy >= a.rect.y && cy <= a.rect.y + a.rect.h)
+                return true
+        return false
     }
 
     // The single-key shortcuts: an action's section, and for S straight to
@@ -123,10 +184,10 @@ ApplicationWindow {
         if (unsignedFields.length > 0) {
             const f = unsignedFields[0]
             view.ensureVisible(f.page, f.rect)
-            signDialog.openFor({ field: f.name, page: f.page })
+            signAt({ field: f.name, page: f.page })
         } else {
             setTool("sign")
-            toast(qsTr("Click where the signature goes, or drag its box. Enter puts it in the middle of the page."))
+            toast(qsTr("Drag out the box where the signature goes. Enter puts it in the middle of the page."))
         }
     }
 
@@ -363,7 +424,14 @@ ApplicationWindow {
 
     SignDialog { id: signDialog }
 
+    SignatureSetupDialog { id: lookSetup }
+
     UpdateDialog { id: updateDialog }
+
+    Connections {
+        target: backend.looks
+        function onErrorOccurred(message) { win.toast(message, true) }
+    }
 
     Connections {
         target: updater

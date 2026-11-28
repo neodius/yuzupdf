@@ -18,6 +18,7 @@ public:
 
     void openPdf(const QString &tag, const QString &title) override;
     void savePdf(const QString &tag, const QString &title, const QString &suggestedPath) override;
+    void openImage(const QString &tag, const QString &title) override;
 
     struct Rule {
         uint type = 0; // 0 glob, 1 MIME type

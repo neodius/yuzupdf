@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/fonts">
+        <file alias="DancingScript.ttf">fonts/DancingScript.ttf</file>
+        <file alias="GreatVibes.ttf">fonts/GreatVibes.ttf</file>
+        <file alias="Caveat.ttf">fonts/Caveat.ttf</file>
+    </qresource>
+</RCC>

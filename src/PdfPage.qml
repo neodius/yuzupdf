@@ -22,12 +22,13 @@ Item {
     function norm(x, y) { return Qt.point(Math.max(0, Math.min(1, x / pageWidth)), Math.max(0, Math.min(1, y / pageHeight))) }
     function normRect(r) { return Qt.rect(r.x / pageWidth, r.y / pageHeight, r.width / pageWidth, r.height / pageHeight) }
 
-    // A new signature: dragged box, or 3 x 1 inch centered on the point.
+    // A new signature in the dragged box; without a box (Enter), 3 x 1
+    // inch centered on the point.
     function placeStamp(x, y, w, h) {
-        const sw = w || 216 * scale, sh = h || 72 * scale
+        const sw = Math.min(w || 216 * scale, pageWidth), sh = Math.min(h || 72 * scale, pageHeight)
         const r = Qt.rect(Math.max(0, Math.min(pageWidth - sw, x - (w ? 0 : sw / 2))),
                           Math.max(0, Math.min(pageHeight - sh, y - (h ? 0 : sh / 2))), sw, sh)
-        signDialog.openFor({ page: pageIndex, rect: normRect(r) })
+        win.signAt({ page: pageIndex, rect: normRect(r) })
     }
 
     Item {
@@ -154,7 +155,6 @@ Item {
             id: toolArea
             anchors.fill: parent
             enabled: win.tool !== "select"
-            hoverEnabled: win.tool === "sign"
             preventStealing: true
             cursorShape: win.tool === "note" ? Qt.PointingHandCursor : Qt.CrossCursor
             property point start
@@ -209,8 +209,11 @@ Item {
                     ink.update()
                     if (points.length > 1) Qt.callLater(backend.addInk, page, [points], win.inkColor, win.inkWidth)
                 } else if (win.tool === "sign") {
-                    if (r.width > 60 && r.height > 24) root.placeStamp(r.x, r.y, r.width, r.height)
-                    else root.placeStamp(mouse.x, mouse.y)
+                    // A box at least half an inch wide and a quarter tall.
+                    if (r.width >= 36 * root.scale && r.height >= 18 * root.scale)
+                        root.placeStamp(r.x, r.y, r.width, r.height)
+                    else
+                        win.toast(qsTr("Drag out the box where the signature goes."), false)
                 }
             }
         }
@@ -223,6 +226,23 @@ Item {
                                             : Qt.alpha(theme.accent, 0.12)
             border.color: theme.accent
             border.width: 1
+            // The signature's look, previewed in the box as it's dragged.
+            Image {
+                anchors.fill: parent
+                anchors.margins: 4
+                visible: win.tool === "sign" && win.signLook !== "standard" && win.lookReady(win.signLook)
+                fillMode: Image.PreserveAspectFit
+                opacity: 0.6
+                cache: false
+                source: visible ? "image://signature/%1/%2".arg(win.signLook).arg(backend.looks.revision) : ""
+            }
+            Label {
+                anchors.centerIn: parent
+                visible: win.tool === "sign" && (win.signLook === "standard" || !win.lookReady(win.signLook))
+                text: qsTr("Signature")
+                color: Qt.darker(theme.accent, 1.6)
+                font.pixelSize: Math.max(10, 13 * root.scale)
+            }
         }
 
         // The stroke being drawn.
@@ -243,25 +263,6 @@ Item {
                 ctx.moveTo(s[0].x, s[0].y)
                 for (let i = 1; i < s.length; ++i) ctx.lineTo(s[i].x, s[i].y)
                 ctx.stroke()
-            }
-        }
-
-        // Where a signature will land, under the pointer.
-        Rectangle {
-            visible: win.tool === "sign" && toolArea.containsMouse && !toolArea.dragging
-            width: 216 * root.scale
-            height: 72 * root.scale
-            x: Math.max(0, Math.min(root.pageWidth - width, toolArea.mouseX - width / 2))
-            y: Math.max(0, Math.min(root.pageHeight - height, toolArea.mouseY - height / 2))
-            color: Qt.alpha(theme.accent, 0.12)
-            border.color: theme.accent
-            border.width: 1
-            radius: Math.min(4, theme.radius)
-            Label {
-                anchors.centerIn: parent
-                text: qsTr("Signature")
-                color: Qt.darker(theme.accent, 1.6)
-                font.pixelSize: Math.max(10, 13 * root.scale)
             }
         }
     }

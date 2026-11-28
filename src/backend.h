@@ -11,6 +11,7 @@
 #include <memory>
 
 #include "pdfops.h"
+#include "signaturelooks.h"
 #include "signer.h"
 
 class FilePicker;
@@ -51,6 +52,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString cardReader READ cardReader NOTIFY cardChanged)
     Q_PROPERTY(bool cardChecking READ cardChecking NOTIFY cardChanged)
     Q_PROPERTY(QString signerName READ signerName NOTIFY cardChanged)
+    Q_PROPERTY(SignatureLooks *looks READ looks CONSTANT)
 
 public:
     explicit Backend(FilePicker *picker, PageRenderer *renderer, QObject *parent = nullptr);
@@ -83,6 +85,7 @@ public:
     QString cardReader() const { return m_card.reader; }
     bool cardChecking() const { return m_cardWatcher.isRunning(); }
     QString signerName() const;
+    SignatureLooks *looks() { return &m_looks; }
     QString currentVersionPath() const { return m_versions.value(m_index); }
 
     Q_INVOKABLE void open(const QString &pathOrUrl);
@@ -127,9 +130,16 @@ public:
     Q_INVOKABLE void xfaKillFocus();
 
     Q_INVOKABLE void refreshCard();
-    // params: certificate (index), pin, reason, location, and either field
-    // (a signature field's name) or page and rect (normalized).
+    // params: certificate (index), pin, reason, location, look (standard,
+    // typed, drawn, image), and either field (a signature field's name) or
+    // page and rect (normalized).
     Q_INVOKABLE void sign(const QVariantMap &params);
+    // A plain signature: the look as a picture on the page, no card. params:
+    // look, and field or page and rect, as for sign.
+    Q_INVOKABLE void addPlainSignature(const QVariantMap &params);
+    // Opens the file dialog for a signature picture; signatureImagePicked
+    // answers.
+    Q_INVOKABLE void chooseSignatureImage();
 
 
 signals:
@@ -143,6 +153,7 @@ signals:
     void notice(const QString &message);
     void passwordRequested(bool retry);
     void signingFinished(bool ok, const QString &message, bool badPin);
+    void signatureImagePicked(const QString &path);
     void saved(const QString &path);
     void saveCancelled();
     void xfaRevisionChanged();
@@ -162,6 +173,8 @@ private:
     bool openEngine(const QString &path);
     void commitEngine();
     bool refuseOnDynamicXfa();
+    // Where a signature goes: a field's page and box, or the given ones.
+    bool signatureBox(const QVariantMap &params, int *page, QRectF *rect, QString *error) const;
 
     FilePicker *m_picker;
     PageRenderer *m_renderer;
@@ -192,4 +205,5 @@ private:
     Signer::CardStatus m_card;
     QList<Signer::Certificate> m_certificates;
     int m_preferred = -1;
+    SignatureLooks m_looks;
 };

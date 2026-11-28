@@ -48,6 +48,8 @@ struct Request {
     // The stamp: a large name on the left and details on the right, as
     // Acrobat draws CAC signatures. Empty rect means invisible.
     QString leftText, text;
+    // A picture (PNG or JPEG) drawn in the box as the signature's look.
+    QString imagePath;
 };
 
 QString databaseDir();

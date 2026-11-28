@@ -16,6 +16,8 @@ Item {
 
     readonly property bool fillable: !field.readOnly && field.kind !== "push"
     readonly property bool isSignature: field.kind === "signature"
+    // Signed, or a plain signature (a picture) already sits on it.
+    readonly property bool signedOrCovered: isSignature && (field.signed || win.coveredByPicture(field))
     readonly property real fontPixels: {
         const size = field.fontSize > 0 ? field.fontSize * pixelsPerPoint : Math.min(height * 0.62, 12 * pixelsPerPoint)
         return Math.max(8, Math.round(size))
@@ -26,7 +28,9 @@ Item {
     width: Math.max(6, field.rect.w * pageWidth)
     height: Math.max(6, field.rect.h * pageHeight)
     z: editing ? 10 : 1
-    visible: win.tool === "select" || isSignature
+    // A field under a plain signature steps aside, so the picture can be
+    // selected (and deleted) like any annotation.
+    visible: (win.tool === "select" || isSignature) && !(isSignature && !field.signed && signedOrCovered)
 
     // Tab focuses a field: text opens its editor; checkboxes, radio buttons,
     // and choices take the focus and act on Enter.
@@ -55,8 +59,8 @@ Item {
             refocusAfterCommit()
         } else if (field.kind === "choice") {
             choiceMenu.popup(0, height)
-        } else if (isSignature && !field.signed) {
-            signDialog.openFor({ field: field.name, page: field.page })
+        } else if (isSignature && !signedOrCovered) {
+            win.signAt({ field: field.name, page: field.page })
         } else if (isSignature) {
             win.signaturesVisible = true
         }
@@ -98,15 +102,15 @@ Item {
     Rectangle {
         anchors.fill: parent
         visible: root.fillable && !root.editing
-        color: root.isSignature ? Qt.alpha(theme.accent, field.signed ? 0 : 0.16) : Qt.alpha(theme.accent, hover.hovered ? 0.22 : 0.10)
-        border.width: hover.hovered || (root.isSignature && !field.signed) ? 1 : 0
+        color: root.isSignature ? Qt.alpha(theme.accent, root.signedOrCovered ? 0 : 0.16) : Qt.alpha(theme.accent, hover.hovered ? 0.22 : 0.10)
+        border.width: hover.hovered || (root.isSignature && !root.signedOrCovered) ? 1 : 0
         border.color: theme.accent
         radius: Math.min(2, theme.radius)
     }
 
     Label {
         anchors.centerIn: parent
-        visible: root.isSignature && !field.signed && root.height > 18
+        visible: root.isSignature && !root.signedOrCovered && root.height > 18
         text: qsTr("Sign here (Space)")
         color: Qt.darker(theme.accent, 1.8)
         font.pixelSize: Math.max(9, Math.min(14, root.height / 4))

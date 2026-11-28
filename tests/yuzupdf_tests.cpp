@@ -2,6 +2,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPainter>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -13,6 +14,7 @@
 #include "filepicker.h"
 #include "pagerenderer.h"
 #include "pdfops.h"
+#include "signaturelooks.h"
 #include "signer.h"
 #include "theme.h"
 #include "translator.h"
@@ -48,11 +50,40 @@ class YuzuPdfTests : public QObject {
     Q_OBJECT
 
     QTemporaryDir m_nss;
+    QTemporaryDir m_data;
     bool m_canSign = false;
+
+    // How much of `rect` (normalized) on the page is inked, 0 to 1.
+    static double inkIn(const QString &path, int pageIndex, const QRectF &rect)
+    {
+        QString error;
+        auto doc = PdfOps::load(path, {}, &error);
+        if (!doc)
+            return 0;
+        auto page = doc->page(pageIndex);
+        const QImage image = page->renderToImage(72, 72);
+        const QRect box(int(rect.x() * image.width()), int(rect.y() * image.height()), int(rect.width() * image.width()),
+                        int(rect.height() * image.height()));
+        int inked = 0, all = 0;
+        for (int y = box.top(); y <= box.bottom(); ++y)
+            for (int x = box.left(); x <= box.right(); ++x, ++all)
+                if (qGray(image.pixel(x, y)) < 160)
+                    ++inked;
+        return all ? double(inked) / all : 0;
+    }
+
+    static QRectF rectOf(const QJsonObject &field)
+    {
+        const QJsonObject r = field.value("rect").toObject();
+        return QRectF(r["x"].toDouble(), r["y"].toDouble(), r["w"].toDouble(), r["h"].toDouble());
+    }
 
 private slots:
     void initTestCase()
     {
+        // Signature looks go to a throwaway folder, not the user's.
+        qputenv("YUZUPDF_DATA_DIR", m_data.path().toUtf8());
+        SignatureLooks::registerFonts();
         // A throwaway NSS database with a self-signed "CAC" certificate
         // stands in for the card; yuzupdf reads YUZUPDF_NSSDB before NSS
         // starts, so this must happen first.
@@ -291,6 +322,178 @@ private slots:
         QVERIFY(!sigs[0].toObject()["coversDocument"].toBool());
         // The edit was appended: the signed bytes are a prefix of the result.
         QVERIFY(readAll(edited).startsWith(readAll(second.output)));
+    }
+
+    void makesSignatureLooks()
+    {
+        SignatureLooks looks;
+        QVERIFY(looks.ready("standard"));
+        QVERIFY(!looks.ready("typed") && !looks.ready("drawn") && !looks.ready("image"));
+
+        looks.setTyped("  Jane Q. Doe ", "Great Vibes", "#000000");
+        QVERIFY(looks.ready("typed"));
+        const QImage typed = looks.graphic("typed");
+        QVERIFY(!typed.isNull());
+        QVERIFY(typed.width() > typed.height() * 2);
+        // Remembered for the next run, and only the owner can read it.
+        QCOMPARE(SignatureLooks().typedName(), QString("Jane Q. Doe"));
+        QCOMPARE(SignatureLooks().typedFont(), QString("Great Vibes"));
+        QCOMPARE(QFileInfo(SignatureLooks::directory()).permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+
+        QVERIFY(!looks.saveDrawing({}, 2.5, "#1F3A93"));
+        QVariantList stroke{QPointF(10, 60), QPointF(40, 20), QPointF(80, 70), QPointF(140, 30)};
+        QVERIFY(looks.saveDrawing({QVariant(stroke)}, 2.5, "#1F3A93"));
+        QVERIFY(looks.ready("drawn"));
+        QVERIFY(!looks.graphic("drawn").isNull());
+
+        // A scan: dark ink on white paper. The paper goes, the ink stays,
+        // and the picture is cropped to the ink.
+        QImage scan(400, 200, QImage::Format_RGB32);
+        scan.fill(Qt::white);
+        {
+            QPainter p(&scan);
+            p.setPen(QPen(QColor("#202040"), 6));
+            p.drawLine(100, 120, 300, 80);
+        }
+        const QString scanPath = m_data.filePath("scan.jpg");
+        QVERIFY(scan.save(scanPath));
+        QVERIFY(looks.importImage(QUrl::fromLocalFile(scanPath).toString(), true));
+        const QImage image = looks.graphic("image");
+        QVERIFY(image.width() < 260 && image.height() < 70);
+        QVERIFY(image.hasAlphaChannel());
+        QCOMPARE(qAlpha(image.pixel(0, 0)), 0);
+        QVERIFY(!looks.importImage(m_data.filePath("missing.png"), true));
+
+        // A plain look is the signature fitted to the box; a card look
+        // carries the details too.
+        const QImage plain = looks.plainAppearance("typed", QSizeF(180, 60));
+        QCOMPARE(plain.size(), QSize(720, 240));
+        QVERIFY(!SignatureLooks::trimmed(plain).isNull());
+        QVERIFY(!looks.cardAppearance("drawn", QSizeF(220, 60), "Digitally signed by DOE.JANE\nDate: 2026.11.27").isNull());
+
+        looks.forget("drawn");
+        QVERIFY(!looks.ready("drawn"));
+        looks.forget("typed");
+        QVERIFY(!looks.ready("typed"));
+        looks.forget("image");
+    }
+
+    void signsWithALook()
+    {
+        if (!m_canSign)
+            QSKIP("certutil (nss) is not available");
+        const auto certificates = Signer::certificates();
+        SignatureLooks looks;
+        looks.setTyped("Jane Q. Doe", "Dancing Script", "#1F3A93");
+
+        QString error;
+        auto fixture = PdfOps::load(FIXTURE, {}, &error);
+        const QRectF fieldRect = rectOf(fieldNamed(fixture.get(), "RequesterSignature"));
+        const QSizeF page = fixture->page(0)->pageSizeF();
+        QCOMPARE(inkIn(FIXTURE, 0, fieldRect), 0.0);
+
+        // The form's own empty field, with the typed look beside the details.
+        QTemporaryDir dir;
+        Signer::Request request;
+        request.input = FIXTURE;
+        request.output = dir.filePath("field.pdf");
+        request.nickname = certificates[0].nickname;
+        request.field = "RequesterSignature";
+        Signer::stamp(request, certificates[0]);
+        request.imagePath = dir.filePath("look.png");
+        QVERIFY(looks.cardAppearance("typed", QSizeF(fieldRect.width() * page.width(), fieldRect.height() * page.height()),
+                                     request.text).save(request.imagePath));
+        auto result = Signer::sign(request);
+        QVERIFY2(result.ok, qPrintable(result.error));
+        auto doc = PdfOps::load(request.output, {}, &error);
+        auto sigs = PdfOps::signatures(doc.get());
+        QCOMPARE(sigs.size(), 1);
+        QCOMPARE(sigs[0].toObject()["status"].toString(), QString("valid"));
+        QVERIFY(inkIn(request.output, 0, fieldRect) > 0.01);
+
+        // A new box on page 2 with the same look.
+        Signer::Request box = request;
+        box.input = request.output;
+        box.output = dir.filePath("box.pdf");
+        box.field.clear();
+        box.page = 1;
+        box.rect = QRectF(0.45, 0.7, 0.4, 0.09);
+        result = Signer::sign(box);
+        QVERIFY2(result.ok, qPrintable(result.error));
+        doc = PdfOps::load(box.output, {}, &error);
+        sigs = PdfOps::signatures(doc.get());
+        QCOMPARE(sigs.size(), 2);
+        for (const auto &s : sigs)
+            QCOMPARE(s.toObject()["status"].toString(), QString("valid"));
+        QVERIFY(inkIn(box.output, 1, box.rect) > 0.01);
+        looks.forget("typed");
+    }
+
+    void placesPlainSignatures()
+    {
+        FakePicker picker;
+        auto *renderer = new PageRenderer;
+        Backend backend(&picker, renderer);
+        backend.open(FIXTURE);
+        QVERIFY(backend.loaded());
+        QSignalSpy errors(&backend, &Backend::errorOccurred);
+
+        // Nothing to draw yet.
+        backend.addPlainSignature({{"look", "drawn"}, {"field", "RequesterSignature"}});
+        QCOMPARE(errors.count(), 1);
+        QVERIFY(!backend.dirty());
+
+        backend.looks()->setTyped("Jane Q. Doe", "Caveat", "#000000");
+        backend.addPlainSignature({{"look", "typed"}, {"field", "RequesterSignature"}});
+        backend.addPlainSignature({{"look", "typed"}, {"page", 1}, {"rect", QRectF(0.1, 0.6, 0.3, 0.08)}});
+        QCOMPARE(errors.count(), 1);
+        QVERIFY(backend.dirty());
+        QCOMPARE(backend.annotations(0).size(), 1);
+        QCOMPARE(backend.annotations(0)[0].toMap()["type"].toString(), QString("stamp"));
+        QCOMPARE(backend.annotations(1).size(), 1);
+
+        // It's on the page, over the field, and the field is still unsigned.
+        QString error;
+        auto doc = PdfOps::load(backend.currentVersionPath(), {}, &error);
+        const QRectF fieldRect = rectOf(fieldNamed(doc.get(), "RequesterSignature"));
+        QVERIFY(inkIn(backend.currentVersionPath(), 0, fieldRect) > 0.01);
+        QCOMPARE(PdfOps::signatures(doc.get())[0].toObject()["signed"].toBool(), false);
+
+        backend.undo();
+        QCOMPARE(backend.annotations(1).size(), 0);
+        backend.looks()->forget("typed");
+    }
+
+    void backendSignsWithALook()
+    {
+        if (!m_canSign)
+            QSKIP("certutil (nss) is not available");
+        FakePicker picker;
+        auto *renderer = new PageRenderer;
+        Backend backend(&picker, renderer);
+        backend.open(FIXTURE);
+        QSignalSpy card(&backend, &Backend::cardChanged);
+        backend.refreshCard();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.cardChecking() && !backend.certificates().isEmpty(), 20000);
+
+        // Not set up yet: refused before the card is touched.
+        QSignalSpy finished(&backend, &Backend::signingFinished);
+        backend.sign({{"certificate", 0}, {"pin", ""}, {"look", "drawn"}, {"field", "RequesterSignature"}});
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished[0][0].toBool(), false);
+
+        QVariantList stroke{QPointF(10, 60), QPointF(40, 20), QPointF(80, 70), QPointF(140, 30)};
+        QVERIFY(backend.looks()->saveDrawing({QVariant(stroke)}, 2.5, "#1F3A93"));
+        backend.sign({{"certificate", 0}, {"pin", ""}, {"look", "drawn"}, {"field", "RequesterSignature"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 30000);
+        QVERIFY2(finished[1][0].toBool(), qPrintable(finished[1][1].toString()));
+
+        QString error;
+        auto doc = PdfOps::load(backend.currentVersionPath(), {}, &error);
+        const auto sigs = PdfOps::signatures(doc.get());
+        QCOMPARE(sigs[0].toObject()["status"].toString(), QString("valid"));
+        QVERIFY(inkIn(backend.currentVersionPath(), 0, rectOf(fieldNamed(doc.get(), "RequesterSignature"))) > 0.01);
+        backend.looks()->forget("drawn");
     }
 
     void detectsXfaKinds()
