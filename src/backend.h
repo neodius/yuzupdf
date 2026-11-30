@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QFutureWatcher>
+#include <QHash>
+#include <QImage>
 #include <QObject>
 #include <QPointF>
 #include <QRectF>
@@ -168,6 +170,10 @@ private:
     QString nextVersionPath();
     void setBusy(const QString &text);
     void refreshSignatures();
+    // A dynamic form's own signature fields as laid out (all pages for
+    // -1), in the shape fields() gives, signed when the AcroForm field
+    // Acrobat signs each into is.
+    QVariantList xfaSignatureFields(int page) const;
     void warnIfSigned();
     void writeTo(const QString &path);
     bool openEngine(const QString &path);
@@ -198,6 +204,7 @@ private:
     int m_xfaCursor = Qt::ArrowCursor;
     QString m_busyText;
     QVariantList m_signatures;
+    QHash<QString, QImage> m_appearances; // signed dynamic-form fields, by version, name, and size
     QFutureWatcher<QVariantList> m_signatureWatcher;
     QFutureWatcher<QPair<Signer::CardStatus, QList<Signer::Certificate>>> m_cardWatcher;
     QFutureWatcher<PdfOps::Result> m_signWatcher;

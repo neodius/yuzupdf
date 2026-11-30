@@ -1,6 +1,6 @@
 # YuzuPDF
 
-![YuzuPDF filling and signing a form](docs/screenshot.png)
+![A DD Form 2875 signed in block 11 with YuzuPDF](docs/screenshot.png)
 
 View, fill, annotate, and sign PDFs with your CAC or PIV card, on Linux.
 
@@ -21,9 +21,11 @@ copy, and saving writes it where you choose.
   drawn, and filled by PDFium's XFA engine, bundled with YuzuPDF (the build
   pinned in `deps/pdfium.json`). Click a field to type, Tab between fields,
   click away to finish; the form's own scripts run as in Acrobat. A
-  signature on a dynamic form is added to the document without a stamp on
-  the page, since Acrobat redraws those pages from the form. Annotations
-  and page changes aren't available on dynamic forms for the same reason.
+  signature goes into the form's own signature fields (block 11 of a DD
+  2875, say), into the AcroForm field named by its SOM path the way
+  Acrobat signs them, and shows in its box. Annotations and page changes
+  aren't available on dynamic forms, since Acrobat redraws those pages
+  from the form.
 
 Either way, YuzuPDF removes the Reader "extended features" stamp that any
 edit breaks, so Acrobat doesn't warn about it.
@@ -130,6 +132,7 @@ yuzupdf verify signed.pdf                # exit 1 unless every signature is vali
 yuzupdf certs                            # card reader state and signing certificates
 yuzupdf sign in.pdf out.pdf --pin-stdin --field RequesterSignature --reason "I approve this document"
 yuzupdf sign in.pdf out.pdf --pin-stdin --page 2 --rect 300,640,216,72 --look drawn   # your saved look
+yuzupdf sign dd2875.pdf out.pdf --pin-stdin --field userSig   # a dynamic XFA form's field (see yuzupdf info)
 yuzupdf skill install                    # teach coding agents these commands
 ```
 

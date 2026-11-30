@@ -14,7 +14,11 @@ Item {
     readonly property real pageHeight: pageWidth * points.height / Math.max(1, points.width)
     readonly property real scale: pageWidth / Math.max(1, points.width) // pixels per point
     readonly property bool dynamicXfa: backend.xfaKind === "dynamic"
-    readonly property var fieldList: backend.generation >= 0 && visible ? backend.fields(pageIndex) : []
+    // On a dynamic XFA form, only its signature fields: PDFium handles the
+    // rest, and a signature can move with the layout or get signed later.
+    readonly property var fieldList: backend.generation >= 0 && visible
+                                     && (!dynamicXfa || (backend.xfaRevision >= 0 && backend.signatures.length >= 0))
+                                     ? backend.fields(pageIndex) : []
     readonly property var annotationList: backend.generation >= 0 && visible ? backend.annotations(pageIndex) : []
 
     height: pageHeight
@@ -143,6 +147,8 @@ Item {
             model: root.fieldList
             delegate: FormField {
                 required property var modelData
+                // Over the area that passes the pointer to PDFium.
+                z: editing ? 10 : root.dynamicXfa ? 6 : 1
                 field: modelData
                 pageWidth: root.pageWidth
                 pageHeight: root.pageHeight

@@ -580,6 +580,94 @@ private slots:
         QVERIFY(readAll(out).startsWith(readAll(FIXTURE_DIR "/xfa-dynamic.pdf")));
     }
 
+    // A dynamic form's signature field: named by its SOM path from the
+    // template, found where PDFium laid it out, signed into the AcroForm
+    // field Acrobat signs such a field into, and drawn back into its box.
+    void signsDynamicXfaSignatureField()
+    {
+        const QString form = FIXTURE_DIR "/xfa-dynamic.pdf";
+        const QString name = "form1[0].page1[0].Approval[0]";
+        const auto inTemplate = Xfa::signatureFields(form, {});
+        QCOMPARE(inTemplate.size(), 1);
+        QCOMPARE(inTemplate[0].name, name);
+        QCOMPARE(inTemplate[0].size, QSizeF(300, 48));
+
+        const auto fields = XfaEngine::signatureFields(form, {});
+        QCOMPARE(fields.size(), 1);
+        QCOMPARE(fields[0].name, name);
+        QCOMPARE(fields[0].page, 0);
+        // The content area starts 18pt in; the field is 144pt down it, and
+        // its caption takes the top 12pt.
+        QCOMPARE(inTemplate[0].inset, QMarginsF(0, 12, 0, 0));
+        const QRectF want(18, 174, 300, 36);
+        QVERIFY2(qAbs(fields[0].rect.left() - want.left()) < 1 && qAbs(fields[0].rect.top() - want.top()) < 1
+                     && qAbs(fields[0].rect.width() - want.width()) < 1 && qAbs(fields[0].rect.height() - want.height()) < 1,
+                 qPrintable(QString("%1,%2 %3x%4").arg(fields[0].rect.x()).arg(fields[0].rect.y())
+                                .arg(fields[0].rect.width()).arg(fields[0].rect.height())));
+
+        if (!m_canSign)
+            QSKIP("certutil (nss) is not available");
+        const auto certificates = Signer::certificates();
+        QTemporaryDir dir;
+        Signer::Request request;
+        request.input = form;
+        request.output = dir.filePath("signed.pdf");
+        request.nickname = certificates[0].nickname;
+        request.xfaField = name;
+        request.xfaPage = fields[0].page;
+        request.xfaRect = fields[0].rect;
+        Signer::stamp(request, certificates[0]);
+        auto result = Signer::sign(request);
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QVERIFY(!QFile::exists(request.output + ".field.pdf"));
+
+        QString error;
+        auto doc = PdfOps::load(request.output, {}, &error);
+        const auto sigs = PdfOps::signatures(doc.get());
+        QCOMPARE(sigs.size(), 1);
+        QCOMPARE(sigs[0].toObject()["name"].toString(), name);
+        QCOMPARE(sigs[0].toObject()["status"].toString(), QString("valid"));
+        QVERIFY(sigs[0].toObject()["coversDocument"].toBool());
+        // Still a dynamic form, and appended to the original bytes.
+        QCOMPARE(Xfa::kind(request.output, {}), Xfa::Kind::Dynamic);
+        QVERIFY(readAll(request.output).startsWith(readAll(form)));
+
+        // The look, drawn by itself: ink on a transparent background.
+        const QImage look = Xfa::fieldAppearance(request.output, {}, name, QSize(600, 96));
+        QCOMPARE(look.size(), QSize(600, 96));
+        int ink = 0, clear = 0;
+        for (int y = 0; y < look.height(); ++y)
+            for (int x = 0; x < look.width(); ++x) {
+                const QRgb p = look.pixel(x, y);
+                if (qAlpha(p) > 200 && qGray(p) < 100)
+                    ++ink;
+                else if (qAlpha(p) == 0)
+                    ++clear;
+            }
+        QVERIFY2(ink > 200 && clear > look.width() * look.height() / 2, qPrintable(QString("%1 %2").arg(ink).arg(clear)));
+
+        // The window draws it in the form's box, and lists it there.
+        FakePicker picker;
+        Backend backend(&picker, new PageRenderer);
+        backend.open(request.output);
+        QCOMPARE(backend.xfaKind(), QString("dynamic"));
+        QTRY_VERIFY(!backend.signatures().isEmpty() && backend.signatures()[0].toMap().value("signed").toBool());
+        const QVariantMap listed = backend.signatures()[0].toMap();
+        QCOMPARE(listed.value("name").toString(), name);
+        QCOMPARE(listed.value("page").toInt(), 0);
+        QVERIFY(qAbs(listed.value("rect").toMap().value("y").toDouble() - 174.0 / 792) < 0.01);
+        const QVariantList onPage = backend.fields(0);
+        QCOMPARE(onPage.size(), 1);
+        QVERIFY(onPage[0].toMap().value("signed").toBool());
+
+        Backend unsignedBackend(&picker, new PageRenderer);
+        unsignedBackend.open(form);
+        const QRect box(36, 348, 600, 72); // the signature's box at 2 pixels a point
+        const QImage before = unsignedBackend.renderXfa(0, 1224).copy(box);
+        const QImage after = backend.renderXfa(0, 1224).copy(box);
+        QVERIFY(before != after);
+    }
+
     void registersBothPageSources()
     {
         FakePicker picker;
@@ -599,7 +687,12 @@ private slots:
         QVERIFY(backend.loaded());
         QCOMPARE(backend.xfaKind(), QString("dynamic"));
         QCOMPARE(backend.pageCount(), 1);
-        QVERIFY(backend.fields(0).isEmpty()); // PDFium draws and handles the fields
+        // PDFium draws and handles the fields; only the signature field,
+        // which it can't sign, is the window's.
+        const QVariantList fields = backend.fields(0);
+        QCOMPARE(fields.size(), 1);
+        QCOMPARE(fields[0].toMap().value("kind").toString(), QString("signature"));
+        QVERIFY(!fields[0].toMap().value("signed").toBool());
         QVERIFY(!backend.renderXfa(0, 200).isNull());
 
         QSignalSpy refused(&backend, &Backend::errorOccurred);

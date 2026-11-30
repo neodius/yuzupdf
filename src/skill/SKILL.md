@@ -24,8 +24,10 @@ yuzupdf certs --json                     # reader/card state and signing certifi
 - Signing needs the user's PIN, so **never sign on your own**. Ask the user to
   run it, or have them pipe the PIN in themselves:
   `yuzupdf sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H] [--look typed|drawn|image]`
-  (the rect is in points from the page's top left). Never put a PIN in an
-  argument, a file, or a log.
+  (the rect is in points from the page's top left). On a dynamic XFA form,
+  `info` lists the form's own signature fields under `xfaSignatureFields`;
+  `--field` takes one of those names, or just its last part (`userSig`).
+  Never put a PIN in an argument, a file, or a log.
 - Wrong PINs lock the card after a few tries; after one failure, stop and tell
   the user.
 - Encrypted PDFs: add `--password-stdin` (when signing, the password is the

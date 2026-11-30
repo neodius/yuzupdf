@@ -1,4 +1,5 @@
 #include "xfaengine.h"
+#include "xfa.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -8,6 +9,8 @@
 #include <fpdf_fwlevent.h>
 #include <fpdf_save.h>
 #include <fpdfview.h>
+#include <algorithm>
+#include <optional>
 #include <vector>
 
 namespace {
@@ -104,6 +107,8 @@ struct XfaEngine::Private {
     QHash<int, QTimer *> timers;
     int nextTimer = 1;
     bool focused = false;
+    QList<Xfa::SignatureSlot> signatureSlots;           // from the template
+    std::optional<QList<SignatureField>> signatureCache; // as laid out
 
     static Private *of(FPDF_FORMFILLINFO *info) { return static_cast<Info *>(info)->d; }
     static Private *of(IPDF_JSPLATFORM *js) { return static_cast<Js *>(js)->d; }
@@ -238,6 +243,8 @@ XfaEngine::XfaEngine(QObject *parent) : QObject(parent), d(std::make_unique<Priv
 {
     d->q = this;
     d->setup();
+    // A committed value can grow or move the layout.
+    connect(this, &XfaEngine::changed, this, [this] { d->signatureCache.reset(); });
 }
 
 XfaEngine::~XfaEngine()
@@ -270,6 +277,7 @@ bool XfaEngine::open(const QString &path, const QByteArray &password, QString *e
                                                 : tr("PDFium couldn't load this XFA form (error %1).").arg(code);
         return false;
     }
+    d->signatureSlots = Xfa::signatureFields(path, password);
     FORM_DoDocumentJSAction(d->form);
     FORM_DoDocumentOpenAction(d->form);
     const int count = FPDF_GetPageCount(d->doc);
@@ -312,6 +320,8 @@ void XfaEngine::close()
         d->doc = nullptr;
     }
     d->focused = false;
+    d->signatureSlots.clear();
+    d->signatureCache.reset();
 }
 
 bool XfaEngine::isOpen() const
@@ -351,6 +361,125 @@ int XfaEngine::fieldTypeAt(int page, double x, double y) const
     if (page < 0 || page >= int(d->pages.size()) || !d->pages[page])
         return -1;
     return FPDFPage_HasFormFieldAtPoint(d->form, d->pages[page], x, y);
+}
+
+QList<XfaEngine::SignatureField> XfaEngine::signatureFields()
+{
+    if (d->signatureCache)
+        return *d->signatureCache;
+    QList<SignatureField> boxes;
+    // A grid of probes, 3 points apart, gathered into connected boxes; each
+    // edge then found to a twentieth of a point between the last probe in
+    // and the first out.
+    constexpr double step = 3;
+    for (int page = 0; page < pageCount(); ++page) {
+        const QSizeF size = pageSize(page);
+        const int cols = qMax(1, int(size.width() / step)), rows = qMax(1, int(size.height() / step));
+        auto at = [&](double x, double y) { return fieldTypeAt(page, x, y) == FPDF_FORMFIELD_XFA_SIGNATURE; };
+        std::vector<char> hit(size_t(cols) * rows), seen(hit.size());
+        for (int r = 0; r < rows; ++r)
+            for (int c = 0; c < cols; ++c)
+                hit[size_t(r) * cols + c] = at((c + 0.5) * step, (r + 0.5) * step);
+        for (int start = 0; start < int(hit.size()); ++start) {
+            if (!hit[start] || seen[start])
+                continue;
+            int c0 = cols, c1 = -1, r0 = rows, r1 = -1;
+            std::vector<int> stack{start};
+            seen[start] = 1;
+            while (!stack.empty()) {
+                const int i = stack.back();
+                stack.pop_back();
+                const int r = i / cols, c = i % cols;
+                c0 = qMin(c0, c), c1 = qMax(c1, c), r0 = qMin(r0, r), r1 = qMax(r1, r);
+                for (const auto &[dr, dc] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    const int nr = r + dr, nc = c + dc;
+                    const size_t n = size_t(nr) * cols + nc;
+                    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols || !hit[n] || seen[n])
+                        continue;
+                    seen[n] = 1;
+                    stack.push_back(int(n));
+                }
+            }
+            const double cx = ((c0 + c1) / 2 + 0.5) * step, cy = ((r0 + r1) / 2 + 0.5) * step;
+            auto edge = [&](double inside, double outside, bool horizontal) {
+                for (int i = 0; i < 6; ++i) {
+                    const double mid = (inside + outside) / 2;
+                    if (horizontal ? at(mid, cy) : at(cx, mid))
+                        inside = mid;
+                    else
+                        outside = mid;
+                }
+                return (inside + outside) / 2;
+            };
+            const double left = edge((c0 + 0.5) * step, qMax(0.0, (c0 - 0.5) * step), true);
+            const double right = edge((c1 + 0.5) * step, qMin(size.width(), (c1 + 1.5) * step), true);
+            const double top = edge((r0 + 0.5) * step, qMax(0.0, (r0 - 0.5) * step), false);
+            const double bottom = edge((r1 + 0.5) * step, qMin(size.height(), (r1 + 1.5) * step), false);
+            // PDFium's hit test reaches a point past each edge of a field.
+            QRectF rect(QPointF(left, top), QPointF(right, bottom));
+            if (rect.width() > 4 && rect.height() > 4)
+                rect.adjust(1, 1, -1, -1);
+            boxes << SignatureField{QString(), page, rect};
+        }
+    }
+    std::sort(boxes.begin(), boxes.end(), [](const SignatureField &a, const SignatureField &b) {
+        if (a.page != b.page)
+            return a.page < b.page;
+        if (qAbs(a.rect.top() - b.rect.top()) > 2)
+            return a.rect.top() < b.rect.top();
+        return a.rect.left() < b.rect.left();
+    });
+
+    // In template order: each box takes the next signature field whose
+    // fixed size it has (fields a script hid at run time are skipped).
+    // Fields that touch (Sig17 over Sig18 over Sig19) come out as one box:
+    // a box as wide as the field but taller, or as tall but wider, gives
+    // the field its top or left part and goes on with the rest.
+    QList<SignatureField> named;
+    QList<SignatureField> queue = boxes;
+    int next = 0;
+    // Within 4 points: the last of a stack of fields can come out a little
+    // short where the next part of the form starts.
+    auto near = [](double want, double have) { return want <= 0 || qAbs(want - have) < 4; };
+    while (!queue.isEmpty()) {
+        SignatureField box = queue.takeFirst();
+        for (int i = next; i < d->signatureSlots.size(); ++i) {
+            const QSizeF want = d->signatureSlots[i].size;
+            const bool w = near(want.width(), box.rect.width()), h = near(want.height(), box.rect.height());
+            const bool stacked = w && want.height() > 0 && box.rect.height() > want.height() + 3;
+            const bool sideBySide = h && want.width() > 0 && box.rect.width() > want.width() + 3;
+            if (!(w && h) && !stacked && !sideBySide)
+                continue;
+            SignatureField field = box;
+            field.name = d->signatureSlots[i].name;
+            if (stacked) {
+                field.rect.setHeight(want.height());
+                SignatureField rest = box;
+                rest.rect.setTop(box.rect.top() + want.height());
+                queue.prepend(rest);
+            } else if (sideBySide) {
+                field.rect.setWidth(want.width());
+                SignatureField rest = box;
+                rest.rect.setLeft(box.rect.left() + want.width());
+                queue.prepend(rest);
+            }
+            const QRectF content = field.rect.marginsRemoved(d->signatureSlots[i].inset);
+            if (content.width() > 4 && content.height() > 4)
+                field.rect = content;
+            named << field;
+            next = i + 1;
+            break;
+        }
+    }
+    d->signatureCache = named;
+    return named;
+}
+
+QList<XfaEngine::SignatureField> XfaEngine::signatureFields(const QString &path, const QByteArray &password)
+{
+    XfaEngine engine;
+    QString error;
+    return engine.open(path, password, &error) ? engine.signatureFields() : QList<SignatureField>();
 }
 
 void XfaEngine::mousePress(int page, double x, double y, Qt::MouseButton button, Qt::KeyboardModifiers modifiers)

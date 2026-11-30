@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QSet>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
@@ -19,6 +20,7 @@
 #include "signaturelooks.h"
 #include "signer.h"
 #include "xfa.h"
+#include "xfaengine.h"
 #include "updater.h"
 #include <QProcess>
 #include <QStandardPaths>
@@ -156,9 +158,28 @@ int info(const Args &args)
     t << result["file"].toString() << "\n"
       << "PDF " << result["version"].toString() << ", " << result["pages"].toInt() << " pages"
       << (result["encrypted"].toBool() ? ", encrypted" : "") << "\n";
+    QJsonObject json = result;
+    const bool dynamic = result["form"].toString() == "xfa"
+                         && Xfa::kind(args.positional[1], documentPassword(args)) == Xfa::Kind::Dynamic;
     if (result["form"].toString() == "xfa")
-        t << "Form: " << (Xfa::kind(args.positional[1], documentPassword(args)) == Xfa::Kind::Dynamic ? "dynamic" : "static")
-          << " XFA\n";
+        t << "Form: " << (dynamic ? "dynamic" : "static") << " XFA\n";
+    QSet<QString> signedNames;
+    for (const auto &value : result["fields"].toArray())
+        if (value.toObject()["signed"].toBool())
+            signedNames.insert(value.toObject()["name"].toString());
+    // A dynamic form's own signature fields, as laid out; signing one adds
+    // the AcroForm field listed below it.
+    if (dynamic) {
+        QJsonArray boxes;
+        for (const auto &f : XfaEngine::signatureFields(args.positional[1], documentPassword(args))) {
+            const bool isSigned = signedNames.contains(f.name);
+            boxes.append(QJsonObject{{"name", f.name}, {"page", f.page}, {"signed", isSigned},
+                                     {"rect", QJsonObject{{"x", f.rect.x()}, {"y", f.rect.y()},
+                                                          {"w", f.rect.width()}, {"h", f.rect.height()}}}});
+            t << "  [xfa signature] " << f.name << " (page " << f.page + 1 << ")" << (isSigned ? " signed" : " empty") << "\n";
+        }
+        json["xfaSignatureFields"] = boxes;
+    }
     for (const auto &value : result["fields"].toArray()) {
         const auto f = value.toObject();
         t << "  [" << f["kind"].toString() << "] " << f["name"].toString() << " (page " << f["page"].toInt() + 1 << ")";
@@ -175,7 +196,7 @@ int info(const Args &args)
         t << "\n";
     }
     t.flush();
-    return succeed(args, result, text);
+    return succeed(args, json, text);
 }
 
 int verify(const Args &args)
@@ -369,7 +390,25 @@ int sign(const Args &args)
     if (!doc)
         return fail(args, error);
 
-    if (request.field.isEmpty()) {
+    // On a dynamic XFA form, --field names one of the form's own signature
+    // fields: by its SOM name, or just its last part (userSig).
+    const bool dynamic = !request.field.isEmpty() && Xfa::kind(request.input, request.documentPassword) == Xfa::Kind::Dynamic;
+    if (dynamic) {
+        const QString wanted = request.field;
+        for (const auto &f : XfaEngine::signatureFields(request.input, request.documentPassword)) {
+            const QString last = f.name.section('.', -1).section('[', 0, 0);
+            if (f.name == wanted || last == wanted) {
+                request.xfaField = f.name;
+                request.xfaPage = f.page;
+                request.xfaRect = f.rect;
+                box = f.rect.size();
+                break;
+            }
+        }
+        if (request.xfaField.isEmpty())
+            return fail(args, QString("This dynamic form has no signature field named %1; see yuzupdf info.").arg(wanted));
+        request.field.clear();
+    } else if (request.field.isEmpty()) {
         request.page = args.option("--page").isEmpty() ? 0 : args.option("--page").toInt() - 1;
         if (request.page < 0 || request.page >= doc->numPages())
             return fail(args, QString("There is no page %1.").arg(request.page + 1));

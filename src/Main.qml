@@ -158,9 +158,11 @@ ApplicationWindow {
     // The single-key shortcuts: an action's section, and for S straight to
     // placing a signature.
     function setTool(name) {
+        // A dynamic form has no page to drag a box out on; its own
+        // signature fields are where signatures go.
         if (dynamicXfa && name === "sign") {
             section = "sign"
-            signDialog.openFor({ page: currentPage, invisible: true })
+            primaryAction()
             return
         }
         if (tool === name && name !== "select") {
@@ -177,7 +179,7 @@ ApplicationWindow {
     // Space: sign the next empty signature field, or place a new stamp.
     function primaryAction() {
         if (!backend.loaded) { backend.chooseFile(); return }
-        if (dynamicXfa) {
+        if (dynamicXfa && unsignedFields.length === 0) {
             signDialog.openFor({ page: currentPage, invisible: true })
             return
         }

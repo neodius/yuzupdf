@@ -10,7 +10,9 @@ AppDialog {
     width: Math.min(520, parent.width - 32)
     modal: true
     closePolicy: backend.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
-    title: target && target.field ? qsTr("Sign “%1”").arg(target.field)
+    // A dynamic form's fields go by their SOM path; the last part reads better.
+    title: target && target.field ? qsTr("Sign “%1”").arg(win.dynamicXfa ? target.field.split(".").pop().replace(/\[\d+\]$/, "")
+                                                                       : target.field)
                                   : target && target.invisible ? qsTr("Sign document")
                                   : qsTr("Sign page %1").arg(target ? target.page + 1 : 1)
 

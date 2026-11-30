@@ -50,6 +50,17 @@ struct Request {
     QString leftText, text;
     // A picture (PNG or JPEG) drawn in the box as the signature's look.
     QString imagePath;
+    // A dynamic XFA form's signature field, by its SOM name, laid out on
+    // xfaPage (zero-based) at xfaRect (points from the page's top left).
+    // The AcroForm field Acrobat signs such a field into is added first,
+    // and that is what gets signed.
+    QString xfaField;
+    int xfaPage = 0;
+    QRectF xfaRect;
+    // The box's size in points, when the stamp's text should shrink to fit
+    // it rather than run past its edges (the fields of dynamic forms are
+    // often a single line tall).
+    QSizeF fitTo;
 };
 
 QString databaseDir();

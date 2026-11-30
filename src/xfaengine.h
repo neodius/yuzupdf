@@ -9,7 +9,9 @@
 
 #include <QHash>
 #include <QImage>
+#include <QList>
 #include <QObject>
+#include <QRectF>
 #include <QSizeF>
 #include <QTimer>
 #include <memory>
@@ -44,6 +46,22 @@ public:
     void killFocus();
     bool hasFocus() const;
     int fieldTypeAt(int page, double x, double y) const;
+
+    // The form's signature fields as laid out: each one's SOM name (as
+    // Xfa::signatureFields gives it), page, and the box the signature goes
+    // in (the field less its caption and margins) in points from the
+    // page's top left. PDFium doesn't say where it put a field, so the boxes
+    // are found by asking what lies at each point, and matched to the
+    // template's signature fields in order and by size; a box that matches
+    // none is left out.
+    struct SignatureField {
+        QString name;
+        int page = 0;
+        QRectF rect;
+    };
+    QList<SignatureField> signatureFields();
+    // The same for a file, laid out by an engine of its own.
+    static QList<SignatureField> signatureFields(const QString &path, const QByteArray &password);
 
     // Writes the document, form data included. Incremental keeps existing
     // signatures valid.

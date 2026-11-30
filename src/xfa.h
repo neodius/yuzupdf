@@ -7,6 +7,11 @@
 // Dynamic XFA forms have no AcroForm pages at all; see xfaengine.h.
 
 #include <QByteArray>
+#include <QImage>
+#include <QList>
+#include <QMarginsF>
+#include <QRectF>
+#include <QSizeF>
 #include <QString>
 
 #include "pdfops.h"
@@ -36,6 +41,34 @@ PdfOps::Result dropUsageRights(const QString &in, const QString &out, const QByt
 // from each value and drops the usage-rights signature, as one incremental
 // update.
 PdfOps::Result finishPdfiumSave(const QString &in, const QString &out, const QByteArray &password);
+
+// A signature field in the template, by the name Acrobat gives the AcroForm
+// field it signs into: the field's SOM path
+// (form1[0].page1[0].Part1[0].userSig[0].userSig[0]). `size` is the field's
+// size in points when the template fixes it, empty when the layout decides.
+// `inset` is what the field's caption and margins take from its box,
+// leaving the part the signature is drawn in. Fields the template hides
+// are left out.
+struct SignatureSlot {
+    QString name;
+    QSizeF size;
+    QMarginsF inset;
+};
+QList<SignatureSlot> signatureFields(const QString &path, const QByteArray &password);
+
+// Adds the empty AcroForm signature field Acrobat signs a dynamic form's
+// signature field into: `name` (a SOM path) as a field hierarchy
+// (form1[0] > page1[0] > ... > userSig[0]), its widget on `page`
+// (zero-based, on the file's last page if it has fewer) at `rect`, in points
+// from the page's top left. Also drops the usage-rights signature, as one
+// incremental update to `out`.
+PdfOps::Result addSignatureField(const QString &in, const QString &out, const QByteArray &password,
+                                 const QString &name, int page, const QRectF &rect);
+
+// The appearance of the signature field `name`, drawn by itself at `size`
+// pixels on a transparent background, for showing a dynamic form's
+// signature in its box. Null when the field has none.
+QImage fieldAppearance(const QString &path, const QByteArray &password, const QString &name, const QSize &size);
 
 // The datasets packet as XML, for tests and `yuzupdf info`.
 QByteArray datasets(const QString &path, const QByteArray &password);

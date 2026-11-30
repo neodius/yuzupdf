@@ -1,6 +1,8 @@
 #include "backend.h"
 
 #include <QDir>
+#include <QSet>
+#include <QPainter>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -42,6 +44,34 @@ Backend::Backend(FilePicker *picker, PageRenderer *renderer, QObject *parent)
 
     connect(&m_signatureWatcher, &QFutureWatcher<QVariantList>::finished, this, [this] {
         m_signatures = m_signatureWatcher.result();
+        // On a dynamic form the signatures belong in the form's own boxes:
+        // each box, with the signature made into it where there is one,
+        // then any signatures without a box.
+        if (dynamicXfa()) {
+            QVariantList merged;
+            QSet<QString> boxed;
+            for (const QVariant &value : xfaSignatureFields(-1)) {
+                QVariantMap box = value.toMap();
+                const QString name = box.value("name").toString();
+                boxed.insert(name);
+                for (const QVariant &s : std::as_const(m_signatures)) {
+                    QVariantMap signature = s.toMap();
+                    if (signature.value("name").toString() != name)
+                        continue;
+                    signature["page"] = box.value("page");
+                    signature["rect"] = box.value("rect");
+                    box = signature;
+                    break;
+                }
+                merged << box;
+            }
+            for (const QVariant &s : std::as_const(m_signatures))
+                if (!boxed.contains(s.toMap().value("name").toString()))
+                    merged << s;
+            m_signatures = merged;
+            ++m_xfaRevision; // the page images draw the signatures in
+            emit xfaRevisionChanged();
+        }
         emit signaturesChanged();
     });
 
@@ -102,7 +132,69 @@ bool Backend::xfaFocused() const
 
 QImage Backend::renderXfa(int page, int width)
 {
-    return m_engine && m_engine->isOpen() ? m_engine->render(page, width) : QImage();
+    if (!m_engine || !m_engine->isOpen())
+        return {};
+    QImage image = m_engine->render(page, width);
+    // PDFium draws a signature field as an empty box; a signed one gets the
+    // look its AcroForm field was signed with, as Acrobat shows it.
+    QPainter painter;
+    for (const QVariant &value : xfaSignatureFields(page)) {
+        const QVariantMap field = value.toMap();
+        if (!field.value("signed").toBool())
+            continue;
+        const QVariantMap r = field.value("rect").toMap();
+        const QRectF box(r.value("x").toDouble() * image.width(), r.value("y").toDouble() * image.height(),
+                         r.value("w").toDouble() * image.width(), r.value("h").toDouble() * image.height());
+        const QSize size = box.size().toSize();
+        const QString name = field.value("name").toString();
+        const QString key = QString("%1\n%2\n%3x%4").arg(m_versions.value(m_index), name).arg(size.width()).arg(size.height());
+        if (!m_appearances.contains(key)) {
+            if (m_appearances.size() > 64)
+                m_appearances.clear();
+            m_appearances.insert(key, Xfa::fieldAppearance(m_versions.value(m_index), m_password, name, size));
+        }
+        const QImage &look = m_appearances[key];
+        if (look.isNull())
+            continue;
+        if (!painter.isActive())
+            painter.begin(&image);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.drawImage(box, look);
+    }
+    return image;
+}
+
+QVariantList Backend::xfaSignatureFields(int page) const
+{
+    QVariantList out;
+    if (!dynamicXfa() || !m_engine || !m_engine->isOpen())
+        return out;
+    QSet<QString> signedNames;
+    for (const QVariant &s : m_signatures)
+        if (s.toMap().value("signed").toBool())
+            signedNames.insert(s.toMap().value("name").toString());
+    int id = 0;
+    for (const auto &f : m_engine->signatureFields()) {
+        ++id;
+        if (page >= 0 && f.page != page)
+            continue;
+        const QSizeF size = m_engine->pageSize(f.page);
+        // userSig[0] of form1[0].page1[0].Part1[0].userSig[0].userSig[0]
+        const QString label = f.name.section('.', -1).section('[', 0, 0);
+        out << QVariantMap{{"page", f.page},
+                           {"id", -id},
+                           {"kind", "signature"},
+                           {"name", f.name},
+                           {"label", label},
+                           {"readOnly", false},
+                           {"visible", true},
+                           {"signed", signedNames.contains(f.name)},
+                           {"rect", QVariantMap{{"x", f.rect.x() / size.width()},
+                                                {"y", f.rect.y() / size.height()},
+                                                {"w", f.rect.width() / size.width()},
+                                                {"h", f.rect.height() / size.height()}}}};
+    }
+    return out;
 }
 
 bool Backend::openEngine(const QString &path)
@@ -540,7 +632,9 @@ QSizeF Backend::pageSize(int page) const
 
 QVariantList Backend::fields(int page) const
 {
-    return m_doc && !dynamicXfa() ? PdfOps::fields(m_doc.get(), page).toVariantList() : QVariantList();
+    if (dynamicXfa())
+        return xfaSignatureFields(page); // PDFium handles every other field itself
+    return m_doc ? PdfOps::fields(m_doc.get(), page).toVariantList() : QVariantList();
 }
 
 QVariantList Backend::annotations(int page) const
@@ -747,9 +841,17 @@ void Backend::sign(const QVariantMap &params)
     request.field = params.value("field").toString();
     request.page = params.value("page").toInt();
     request.rect = params.value("rect").toRectF();
-    // Acrobat draws a dynamic form from its template, so a stamp on the
-    // placeholder page would never show: sign the document invisibly.
+    // A dynamic form's pages come from its template, so a stamp on the
+    // placeholder page would never show: the signature goes into one of
+    // the form's own signature fields, or without a stamp when it has none.
     if (dynamicXfa()) {
+        for (const auto &f : m_engine ? m_engine->signatureFields() : QList<XfaEngine::SignatureField>()) {
+            if (f.name != request.field)
+                continue;
+            request.xfaField = f.name;
+            request.xfaPage = f.page;
+            request.xfaRect = f.rect;
+        }
         request.page = 0;
         request.rect = QRectF();
         request.field.clear();
@@ -759,7 +861,7 @@ void Backend::sign(const QVariantMap &params)
     // A typed, drawn, or imported look: the signature beside the details,
     // composed at the box's size and drawn as the box's picture.
     const QString look = params.value("look").toString();
-    if (!request.rect.isNull() || !request.field.isEmpty()) {
+    if (!request.rect.isNull() || !request.field.isEmpty() || !request.xfaField.isEmpty()) {
         if (!look.isEmpty() && look != "standard") {
             if (!m_looks.ready(look)) {
                 emit signingFinished(false, tr("Set up your signature's look first (Sign, then Set up)."), false);
@@ -796,6 +898,15 @@ bool Backend::signatureBox(const QVariantMap &params, int *page, QRectF *rect, Q
             *error = tr("Drag out the box where the signature goes.");
             return false;
         }
+        return true;
+    }
+    for (const QVariant &value : xfaSignatureFields(-1)) {
+        const QVariantMap f = value.toMap();
+        if (f.value("name").toString() != field)
+            continue;
+        const QVariantMap r = f.value("rect").toMap();
+        *page = f.value("page").toInt();
+        *rect = QRectF(r.value("x").toDouble(), r.value("y").toDouble(), r.value("w").toDouble(), r.value("h").toDouble());
         return true;
     }
     for (const auto &value : PdfOps::fields(m_doc.get())) {

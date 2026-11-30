@@ -1,7 +1,9 @@
 #include "signer.h"
 #include "signfield.h"
+#include "xfa.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QMutex>
 #include <QSet>
@@ -423,6 +425,20 @@ PdfOps::Result sign(const Request &request)
     if (!ready.ok)
         return ready;
 
+    if (!request.xfaField.isEmpty()) {
+        Request inField = request;
+        inField.input = request.output + ".field.pdf";
+        inField.field = request.xfaField;
+        inField.xfaField.clear();
+        inField.fitTo = request.xfaRect.size();
+        auto added = Xfa::addSignatureField(request.input, inField.input, request.documentPassword, request.xfaField,
+                                            request.xfaPage, request.xfaRect);
+        if (added.ok)
+            added = sign(inField);
+        QFile::remove(inField.input);
+        return added;
+    }
+
     QString error;
     auto doc = PdfOps::load(request.input, request.documentPassword, &error);
     if (!doc)
@@ -442,8 +458,23 @@ PdfOps::Result sign(const Request &request)
         data.setSignatureLeftText(QString());
         data.setSignatureText(" ");
     }
-    data.setFontSize(8);
-    data.setLeftFontSize(13);
+    double fontSize = 8, leftFontSize = 13;
+    if (!request.fitTo.isEmpty()) {
+        // Poppler gives each text half the box, a line to 1.2 of its size,
+        // and glyphs about half (details) and 0.6 (name) of it wide.
+        auto fit = [&](const QString &text, double size, double width) {
+            const QStringList lines = text.split('\n');
+            qsizetype longest = 1;
+            for (const QString &line : lines)
+                longest = qMax(longest, line.size());
+            size = qMin(size, request.fitTo.height() * 0.9 / (lines.size() * 1.2));
+            return qMax(3.0, qMin(size, request.fitTo.width() / 2 / (longest * width)));
+        };
+        fontSize = fit(request.text, fontSize, 0.5);
+        leftFontSize = fit(request.leftText, leftFontSize, 0.6);
+    }
+    data.setFontSize(fontSize);
+    data.setLeftFontSize(leftFontSize);
     data.setFontColor(Qt::black);
     data.setBorderColor(Qt::black);
     data.setBorderWidth(0);

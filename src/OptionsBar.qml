@@ -116,7 +116,7 @@ Flickable {
         RowLayout {
             visible: win.section === "sign"
             spacing: 4
-            OptionButton { iconPath: Icons.signNext; label: win.dynamicXfa ? qsTr("Sign document") : qsTr("Sign next field"); key: "Space"
+            OptionButton { iconPath: Icons.signNext; label: win.dynamicXfa && win.unsignedFields.length === 0 ? qsTr("Sign document") : qsTr("Sign next field"); key: "Space"
                 enabled: backend.loaded; onClicked: win.primaryAction() }
             OptionButton { iconPath: Icons.place; label: qsTr("Place signature"); key: "S"; visible: !win.dynamicXfa
                 active: win.tool === "sign"; onClicked: win.tool = win.tool === "sign" ? "select" : "sign" }
@@ -126,10 +126,11 @@ Flickable {
                 active: win.signKind === "card"; onClicked: win.setSignKind("card") }
             OptionButton { iconPath: Icons.picture; label: qsTr("Plain"); visible: !win.dynamicXfa
                 active: win.signKind === "plain"; onClicked: win.setSignKind("plain") }
-            Divider { visible: !win.dynamicXfa }
+            // A dynamic form's fields take a card signature in any look.
+            Divider { visible: !win.dynamicXfa || win.unsignedFields.length > 0 }
             ComboBox {
                 id: lookMenu
-                visible: !win.dynamicXfa
+                visible: !win.dynamicXfa || win.unsignedFields.length > 0
                 Layout.preferredWidth: 128
                 Layout.preferredHeight: 36
                 readonly property var looks: ["standard", "typed", "drawn", "image"]
@@ -146,7 +147,7 @@ Flickable {
             }
             Rectangle {
                 // The chosen look, small.
-                visible: !win.dynamicXfa && win.signLook !== "standard" && win.lookReady(win.signLook)
+                visible: lookMenu.visible && win.signLook !== "standard" && win.lookReady(win.signLook)
                 Layout.preferredWidth: 84
                 Layout.preferredHeight: 28
                 radius: Math.min(4, theme.radius)
@@ -160,7 +161,7 @@ Flickable {
                 }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: lookSetup.openFor(win.signLook) }
             }
-            OptionButton { iconPath: Icons.settings; label: qsTr("Set up…"); visible: !win.dynamicXfa
+            OptionButton { iconPath: Icons.settings; label: qsTr("Set up…"); visible: lookMenu.visible
                 onClicked: lookSetup.openFor(win.signLook === "standard" ? "typed" : win.signLook) }
             Divider {}
             OptionButton { iconPath: Icons.panel; label: qsTr("Signatures"); key: "G"; active: win.signaturesVisible

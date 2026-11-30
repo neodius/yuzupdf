@@ -81,6 +81,15 @@ TEMPLATE = """<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
  </subform>
 </subform>
 </template>"""
+# The dynamic form also has a signature field, like a DD 2875's blocks,
+# which Acrobat signs into an AcroForm field named by its SOM path.
+DYNAMIC_TEMPLATE = TEMPLATE.replace(
+    """ </subform>
+</subform>""",
+    """  <field name="Approval" x="0pt" y="144pt" w="300pt" h="48pt"><ui><signature/></ui><caption reserve="12pt" placement="top"><value><text>Approval</text></value></caption></field>
+ </subform>
+</subform>""")
+assert DYNAMIC_TEMPLATE != TEMPLATE
 DATASETS = """<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1><page1><Name/><When/><Agree>0</Agree></page1></form1></xfa:data></xfa:datasets>"""
 
 def write_pdf(path, objs, extra_trailer=b""):
@@ -119,7 +128,7 @@ def xfa_fixture(path, dynamic):
     o = {}
     o[20] = stream('<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">')
     o[24] = stream(CONFIG % ("required" if dynamic else "forbidden"))
-    o[21] = stream(TEMPLATE)
+    o[21] = stream(DYNAMIC_TEMPLATE if dynamic else TEMPLATE)
     o[25] = stream(LOCALES)
     o[22] = stream(DATASETS)
     o[23] = stream('</xdp:xdp>')

@@ -28,7 +28,7 @@ stream
 endstream
 endobj
 21 0 obj
-<< /Length 1118 >>
+<< /Length 1296 >>
 stream
 <template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
 <subform name="form1" layout="tb" locale="en_US" restoreState="auto">
@@ -38,6 +38,7 @@ stream
   <field name="When" x="0pt" y="36pt" w="300pt" h="24pt"><ui><picture>date{MM/DD/YYYY}</picture><dateTimeEdit/></ui><value><date/></value><format><picture>date{MM/DD/YYYY}</picture></format><caption reserve="60pt"><value><text>Date</text></value></caption></field>
   <field name="Agree" x="0pt" y="72pt" w="200pt" h="24pt"><ui><checkButton/></ui><items><integer>1</integer><integer>0</integer></items><caption reserve="60pt"><value><text>I agree</text></value></caption></field>
   <field name="Note" x="0pt" y="108pt" w="300pt" h="24pt"><ui><textEdit/></ui><bind match="none"/></field>
+  <field name="Approval" x="0pt" y="144pt" w="300pt" h="48pt"><ui><signature/></ui><caption reserve="12pt" placement="top"><value><text>Approval</text></value></caption></field>
  </subform>
 </subform>
 </template>
@@ -106,12 +107,12 @@ xref
 0000000000 65535 f 
 0000000761 00000 n 
 0000000858 00000 n 
-0000002029 00000 n 
-0000002243 00000 n 
-0000002304 00000 n 
-0000002748 00000 n 
+0000002207 00000 n 
+0000002421 00000 n 
+0000002482 00000 n 
+0000002926 00000 n 
 trailer
 << /Size 26 /Root 1 0 R >>
 startxref
-5071
+5249
 %%EOF
