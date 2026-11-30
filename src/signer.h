@@ -54,6 +54,7 @@ struct Request {
 
 QString databaseDir();
 PdfOps::Result ensureReady();
+QString findPkcs11Module(const QString &name);
 QString openscModule();
 CardStatus cardStatus();
 QList<Certificate> certificates();

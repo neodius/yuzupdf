@@ -104,7 +104,7 @@ AppDialog {
             return backend.cardReader.length > 0 ? qsTr("%1 in %2").arg(c.commonName).arg(backend.cardReader) : c.commonName
         }
         if (state === "") return qsTr("Looking for your card…")
-        if (state === "no-tool") return qsTr("OpenSC isn't installed. Install it with: omarchy-pkg-add opensc ccid pcsclite")
+        if (state === "no-tool") return qsTr("OpenSC isn't installed. Install OpenSC, pcsc-lite, and the CCID driver from your distribution's packages.")
         if (state === "no-service") return qsTr("The smart card service isn't running. Start it with: sudo systemctl enable --now pcscd.socket")
         if (state === "no-reader") return qsTr("Connect your smart card reader.")
         if (state === "no-card") return qsTr("Insert your CAC or PIV card into %1.").arg(backend.cardReader)

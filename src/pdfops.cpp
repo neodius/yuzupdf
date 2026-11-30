@@ -65,7 +65,7 @@ Result runQpdf(QStringList args, const QByteArray &password)
 {
     const QString qpdf = qpdfPath();
     if (qpdf.isEmpty())
-        return Result::failure(QObject::tr("qpdf is not installed, so pages can't be changed. Install it with: omarchy-pkg-add qpdf"));
+        return Result::failure(QObject::tr("qpdf is not installed, so pages can't be changed. Install the qpdf package from your distribution."));
     // The password goes in on stdin, never on the command line where other
     // users could read it from the process list.
     if (!password.isEmpty())

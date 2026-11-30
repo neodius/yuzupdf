@@ -285,7 +285,7 @@ int pages(const Args &args)
 QString cardText(const Signer::CardStatus &status)
 {
     if (status.state == "no-tool")
-        return "OpenSC isn't installed (omarchy-pkg-add opensc ccid pcsclite).";
+        return "OpenSC isn't installed (install opensc, pcsc-lite, and the CCID driver from your distribution's packages).";
     if (status.state == "no-service")
         return "The smart card service isn't running (sudo systemctl enable --now pcscd.socket).";
     if (status.state == "no-reader")

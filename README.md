@@ -2,7 +2,7 @@
 
 ![YuzuPDF filling and signing a form](docs/screenshot.png)
 
-View, fill, annotate, and sign PDFs with your CAC or PIV card, on Omarchy.
+View, fill, annotate, and sign PDFs with your CAC or PIV card, on Linux.
 
 YuzuPDF opens any PDF that Poppler can (PDF 1.0 through 2.0, encrypted,
 PDF/A, linearized), fills AcroForm fields, adds highlights, notes, text, and
@@ -37,10 +37,10 @@ next empty signature field, or lets you place a new signature by dragging
 out its box. Pick the certificate (the *PIV Authentication* one, issued by a DOD ID CA,
 is chosen for you, as DoD guidance says; YuzuPDF remembers what you pick), optionally a reason and location, and enter your PIN.
 
-What it needs, all in Omarchy or one install away:
+What it needs (see [Requirements](#requirements) for package names):
 
 - `pcscd` running: `sudo systemctl enable --now pcscd.socket`
-- OpenSC and a reader driver: `omarchy-pkg-add opensc ccid pcsclite`
+- OpenSC and a CCID reader driver
 
 YuzuPDF keeps its own NSS certificate database in `~/.local/share/yuzupdf/nssdb`
 with OpenSC and the system trust store registered, so it never touches your
@@ -139,11 +139,11 @@ The PIN is only ever read from stdin. `--password-stdin` opens encrypted PDFs.
 
 YuzuPDF is built from this checkout against the libraries on your system,
 with its own copy of PDFium, so three things can move under it: your
-changes and commits on GitHub, a new PDFium release, and Arch upgrading
-Poppler, NSS, or Qt (which it links directly, so those need a rebuild).
+changes and commits on GitHub, a new PDFium release, and your distribution
+upgrading Poppler, NSS, or Qt (which it links directly, so those need a rebuild).
 
 ```sh
-bin/update            # pull, move PDFium to its newest release, rebuild, test, package, install
+bin/update            # (Arch) pull, move PDFium to its newest release, rebuild, test, package, install
 bin/update --check    # just report what's out of date (exit 10 when something is)
 ```
 
@@ -151,12 +151,14 @@ bin/update --check    # just report what's out of date (exit 10 when something i
 rolls it back if the tests fail, and installs nothing unless every test
 passes. It only fast-forwards from GitHub; if you have local commits that
 GitHub doesn't, it stops and leaves merging to you. Uncommitted changes are
-built in.
+built in. Packaging and installing use `makepkg` and `pacman`, so
+`bin/update` is for Arch-based systems; elsewhere, `git pull` and run
+`bin/build` again after updates.
 
 In the app, **Update** (or `U`) shows what this build has against what's
 out now and opens `bin/update` in a terminal; a dot on it means something
 is out of date. `yuzupdf --version` prints what it was built with. You're
-also told without opening it:
+also told without opening it, when installed with `bin/install`:
 
 - after a pacman upgrade of Poppler, NSS, or Qt, a desktop notification
   says YuzuPDF needs a rebuild (a pacman hook);
@@ -165,13 +167,45 @@ also told without opening it:
   their next login; start it now with
   `systemctl --user start yuzupdf-update-check.timer`.
 
+## Requirements
+
+YuzuPDF needs Qt 6 (Base, Declarative, SVG, and Wayland), Poppler's Qt 6
+bindings, NSS and its tools (`certutil`, `modutil`), qpdf, OpenSC, pcsc-lite,
+the CCID driver, and xdg-desktop-portal; to build, a C++ compiler, make,
+curl, and Python. On common distributions:
+
+```sh
+# Arch and derivatives
+sudo pacman -S --needed qt6-base qt6-declarative qt6-svg qt6-wayland poppler-qt6 nss qpdf opensc pcsclite ccid xdg-desktop-portal gcc make curl python
+```
+
+```sh
+# Fedora
+sudo dnf install qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel qt6-qtwayland poppler-qt6-devel nss-devel nss-tools qpdf opensc pcsc-lite pcsc-lite-ccid xdg-desktop-portal gcc-c++ make curl python3
+```
+
+```sh
+# Debian and Ubuntu
+sudo apt install qt6-base-dev qt6-declarative-dev qt6-svg-dev qt6-wayland libpoppler-qt6-dev libnss3-dev libnss3-tools qpdf opensc pcscd libccid xdg-desktop-portal build-essential curl python3
+```
+
+Package names vary between releases; the list above is what to look for.
+
 ## Building
 
 ```sh
 bin/build      # fetches the pinned PDFium, then qmake6 + make into build/yuzupdf
 bin/test       # the Qt Test suite, offscreen; signs with a throwaway NSS certificate
-bin/install    # makepkg -fsi, so YuzuPDF shows up in the app launcher
+bin/install    # (Arch) makepkg -fsi, so YuzuPDF shows up in the app launcher
 ```
+
+On other distributions, run `build/yuzupdf` straight from the checkout; it
+finds its bundled PDFium in `third_party/pdfium/lib`. To add it to your app
+launcher, copy `pkgbuild/yuzupdf.desktop` to `~/.local/share/applications/`
+and point its `Exec=` at `build/yuzupdf`.
+
+On Omarchy, YuzuPDF follows the current theme and language; elsewhere it
+uses its default look, in English.
 
 `tests/make_fixture.py` regenerates the sample form in `tests/fixtures/`.
 

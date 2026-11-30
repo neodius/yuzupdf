@@ -144,14 +144,25 @@ QString databaseDir()
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/yuzupdf/nssdb";
 }
 
+// Where distributions put PKCS#11 modules: /usr/lib (Arch), /usr/lib64
+// (Fedora, openSUSE), and the multiarch directory (Debian, Ubuntu:
+// /usr/lib/x86_64-linux-gnu), each directly or under pkcs11/.
+QString findPkcs11Module(const QString &name)
+{
+    QStringList libraryDirs{"/usr/lib64", "/usr/lib"};
+    for (const QString &triplet : QDir("/usr/lib").entryList({"*-linux-gnu*"}, QDir::Dirs | QDir::NoDotAndDotDot))
+        libraryDirs << "/usr/lib/" + triplet;
+    libraryDirs << "/usr/local/lib64" << "/usr/local/lib";
+    for (const QString &dir : libraryDirs)
+        for (const QString &path : {dir + "/" + name, dir + "/pkcs11/" + name})
+            if (QFileInfo::exists(path))
+                return path;
+    return {};
+}
+
 QString openscModule()
 {
-    for (const QString &path : {QStringLiteral("/usr/lib/opensc-pkcs11.so"),
-                                QStringLiteral("/usr/lib/pkcs11/opensc-pkcs11.so"),
-                                QStringLiteral("/usr/lib64/opensc-pkcs11.so")})
-        if (QFileInfo::exists(path))
-            return path;
-    return {};
+    return findPkcs11Module("opensc-pkcs11.so");
 }
 
 PdfOps::Result ensureReady()
@@ -183,8 +194,8 @@ PdfOps::Result ensureReady()
         const QString module = openscModule();
         if (!module.isEmpty() && !listed.out.contains("yuzupdf-opensc"))
             run("modutil", {"-dbdir", "sql:" + dir, "-add", "yuzupdf-opensc", "-libfile", module, "-force"});
-        const QString trust = "/usr/lib/pkcs11/p11-kit-trust.so";
-        if (QFileInfo::exists(trust) && !listed.out.contains("yuzupdf-trust"))
+        const QString trust = findPkcs11Module("p11-kit-trust.so");
+        if (!trust.isEmpty() && !listed.out.contains("yuzupdf-trust"))
             run("modutil", {"-dbdir", "sql:" + dir, "-add", "yuzupdf-trust", "-libfile", trust, "-force"});
     }
 
