@@ -39,8 +39,9 @@ Item {
         Button {
             Layout.alignment: Qt.AlignHCenter
             flat: true
-            text: updater.updateAvailable ? qsTr("Updates are available") : qsTr("Check for updates")
-            highlighted: updater.updateAvailable
+            text: updater.restartNeeded ? qsTr("Restart to finish updating")
+                  : updater.updateAvailable ? qsTr("Updates are available") : qsTr("Check for updates")
+            highlighted: updater.updateAvailable || updater.restartNeeded
             onClicked: updateDialog.open()
         }
     }

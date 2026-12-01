@@ -39,7 +39,7 @@ Rectangle {
                     height: 30
                 }
                 Rectangle {
-                    visible: updater.updateAvailable
+                    visible: updater.updateAvailable || updater.restartNeeded
                     width: 8; height: 8; radius: 4
                     color: theme.accent
                     border.color: "#151518"
@@ -74,7 +74,8 @@ Rectangle {
             YuzuMenuItem { text: qsTr("Properties…"); enabled: backend.loaded; onTriggered: propertiesDialog.open() }
             MenuSeparator {}
             YuzuMenuItem {
-                text: updater.updateAvailable ? qsTr("Update… (available)") : qsTr("Update…")
+                text: updater.restartNeeded ? qsTr("Update… (restart to finish)")
+                      : updater.updateAvailable ? qsTr("Update… (available)") : qsTr("Update…")
                 shortcut: "U"
                 onTriggered: updateDialog.open()
             }

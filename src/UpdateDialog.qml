@@ -21,6 +21,8 @@ AppDialog {
             wrapMode: Text.Wrap
             color: "#b8b8c0"
             text: updater.checking ? qsTr("Checking…")
+                  : updater.restartNeeded && !updater.updateAvailable ? qsTr("A new build of YuzuPDF is installed. Restart to use it; this window is still the old one.")
+                  : updater.restartNeeded ? qsTr("A new build of YuzuPDF is installed (restart to use it), and there's more to update.")
                   : updater.updateAvailable ? qsTr("Updates are available. Updating rebuilds YuzuPDF from %1, runs its tests, and installs it; a terminal opens and asks for your password at the end.").arg(updater.sourceDir)
                   : qsTr("YuzuPDF is up to date.")
         }
@@ -87,10 +89,17 @@ AppDialog {
         Button {
             // Rebuilding is useful even when nothing is new (say, after
             // changing the source), so the button is always there.
+            visible: !updater.restartNeeded || updater.updateAvailable
             text: updater.updateAvailable ? qsTr("Update now") : qsTr("Rebuild")
-            highlighted: updater.updateAvailable
+            highlighted: updater.updateAvailable && !updater.restartNeeded
             enabled: updater.sourceAvailable && !updater.checking
             onClicked: if (updater.runUpdate()) dialog.close()
+        }
+        Button {
+            visible: updater.restartNeeded
+            text: qsTr("Restart")
+            highlighted: true
+            onClicked: { dialog.close(); win.restartApp() }
         }
     }
 }

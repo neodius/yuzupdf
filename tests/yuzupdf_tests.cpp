@@ -22,6 +22,7 @@
 #include "translator.h"
 #include "xfa.h"
 #include "xfaengine.h"
+#include "updater.h"
 #include "appsetup.h"
 #include <QQmlApplicationEngine>
 
@@ -1217,6 +1218,37 @@ private slots:
         // The page looks the same.
         QVERIFY(std::abs(inkIn(read, 2, QRectF(0, 0, 1, 1)) - inkIn(mixed, 2, QRectF(0, 0, 1, 1))) < 0.002);
         QCOMPARE(PdfTools::recognizeText(read, dir.filePath("again.pdf"), {}, "eng").code, QString("has-text"));
+    }
+
+    void updaterReadsBuildsAndRestarts()
+    {
+        // What --version prints is what the window reads back from a newly
+        // installed build.
+        const Updater::Build mine = Updater::thisBuild();
+        const Updater::Build parsed = Updater::parseVersionText(Updater::versionText());
+        QCOMPARE(parsed.commit, mine.commit);
+        QCOMPARE(parsed.pdfium, mine.pdfium);
+        QCOMPARE(parsed.poppler, mine.poppler);
+        QCOMPARE(parsed.nss, mine.nss);
+        QCOMPARE(parsed.qt, mine.qt);
+        const auto other = Updater::parseVersionText(
+            "YuzuPDF 0.4.0 (54cbf88)\nPDFium chromium/8193\nBuilt with Poppler 26.10.0, NSS 3.131.1, Qt 6.12.0\n");
+        QCOMPARE(other.commit, QString("54cbf88"));
+        QCOMPARE(other.pdfium, QString("chromium/8193"));
+        QCOMPARE(other.qt, QString("6.12.0"));
+        // The libraries' check follows the build it's given.
+        Updater::Build old = mine;
+        old.poppler = "0.1.0";
+        for (const auto &item : Updater::checkLibraries(old))
+            if (item.name == "Poppler" && !item.current.isEmpty())
+                QVERIFY(item.stale);
+
+        // Nothing was installed over this program, so no restart.
+        Updater updater;
+        QSignalSpy changed(&updater, &Updater::changed);
+        updater.check(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!updater.checking(), 20000);
+        QVERIFY(!updater.restartNeeded());
     }
 
     void themeFallsBack()

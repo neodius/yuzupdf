@@ -208,6 +208,17 @@ ApplicationWindow {
 
     function requestQuit() { guarded(function () { quitting = true; Qt.quit() }) }
 
+    // Into the newly installed build, with this document reopened (asks
+    // about unsaved changes first).
+    function restartApp() {
+        guarded(function () {
+            if (updater.restart(backend.loaded && !backend.untitled ? backend.filePath : "")) {
+                quitting = true
+                Qt.quit()
+            }
+        })
+    }
+
     onClosing: function (close) {
         if (backend.dirty && !quitting) {
             close.accepted = false
