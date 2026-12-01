@@ -97,6 +97,26 @@ signing. Like every edit, it's only in the window until you save, and Back
 (`Ctrl+Z`) puts it back. Plain signatures are pictures, not digital
 signatures: select one and press `Del`.
 
+## Moving, resizing, and turning what you've placed
+
+With **Select** (`V`), click a text box, drawing, rectangle, ellipse, line,
+arrow, plain signature, or sticky note, or the watermark, and it gets a
+frame:
+
+- drag inside it to **move** it;
+- drag a corner to **resize** it (the opposite corner stays put; hold
+  Shift to keep its shape, which pictures and the watermark always do);
+- drag the round handle above it to **turn** it to any angle (Shift snaps
+  to 15°), or use **Turn left** / **Turn right** for a quarter turn.
+
+A text box is laid out again at its new size rather than stretched. A sticky
+note only moves, and highlights stay with their text, as in Acrobat. `Del`
+removes what's selected; double-clicking the watermark opens its settings.
+Turning uses the PDF's own appearance matrix (as Acrobat does for stamps),
+so turned objects look the same in other readers. The watermark is one
+setting for the whole document: moving, sizing, or turning it on one page
+does it on every page it's on.
+
 ## Creating PDFs
 
 **New** (`Ctrl+N`, in the yuzu menu, or on the start screen) makes:

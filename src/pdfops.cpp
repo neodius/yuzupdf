@@ -8,6 +8,7 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QUuid>
 #include <algorithm>
 #include <poppler-annotation.h>
 #include <poppler-form.h>
@@ -38,6 +39,13 @@ QString authorName()
         return QString::fromLocal8Bit(pw->pw_name);
     }
     return qEnvironmentVariable("USER");
+}
+
+// Every annotation YuzuPDF makes gets a unique name, so it can be found
+// again to move it.
+void nameNew(Poppler::Annotation &annotation)
+{
+    annotation.setUniqueName("yuzupdf-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
 }
 
 Poppler::Annotation::Style styleWith(const Poppler::Annotation &annotation, const QString &color, double width = 1)
@@ -437,6 +445,11 @@ QJsonArray annotations(Poppler::Document *doc, int pageIndex)
             continue;
         out.append(QJsonObject{{"index", i},
                                {"type", type},
+                               {"name", list[i]->uniqueName()},
+                               // A text box (typed on the page), not a sticky note.
+                               {"textBox", list[i]->subType() == Poppler::Annotation::AText &&
+                                               static_cast<Poppler::TextAnnotation *>(list[i].get())->textType() ==
+                                                   Poppler::TextAnnotation::InPlace},
                                {"rect", rectJson(list[i]->boundary())},
                                {"contents", list[i]->contents()},
                                {"author", list[i]->author()}});
@@ -501,6 +514,7 @@ Result addHighlight(Poppler::Document *doc, int pageIndex, const QRectF &rect, c
     highlight->setBoundary(bounds);
     highlight->setAuthor(authorName());
     highlight->setStyle(styleWith(*highlight, color));
+    nameNew(*highlight);
     page->addAnnotation(highlight.get());
     return {};
 }
@@ -519,6 +533,7 @@ Result addNote(Poppler::Document *doc, int pageIndex, const QPointF &at, const Q
     note->setContents(text);
     note->setAuthor(authorName());
     note->setStyle(styleWith(*note, color));
+    nameNew(*note);
     page->addAnnotation(note.get());
     return {};
 }
@@ -541,6 +556,7 @@ Result addFreeText(Poppler::Document *doc, int pageIndex, const QRectF &rect, co
     style.setColor(Qt::transparent);
     style.setWidth(0);
     box->setStyle(style);
+    nameNew(*box);
     page->addAnnotation(box.get());
     return {};
 }
@@ -563,6 +579,7 @@ Result addInk(Poppler::Document *doc, int pageIndex, const QList<QVector<QPointF
     ink->setBoundary(bounds.adjusted(-0.005, -0.005, 0.005, 0.005));
     ink->setAuthor(authorName());
     ink->setStyle(styleWith(*ink, color, qBound(0.5, width, 20.0)));
+    nameNew(*ink);
     page->addAnnotation(ink.get());
     return {};
 }
@@ -581,6 +598,7 @@ Result addImageStamp(Poppler::Document *doc, int pageIndex, const QRectF &rect, 
     stamp->setAuthor(authorName());
     stamp->setContents(contents);
     stamp->setStampCustomImage(image);
+    nameNew(*stamp);
     page->addAnnotation(stamp.get());
     return {};
 }
@@ -617,7 +635,58 @@ Result addShape(Poppler::Document *doc, int pageIndex, const QString &kind, cons
     }
     shape->setAuthor(authorName());
     shape->setStyle(styleWith(*shape, color, qBound(0.5, width, 20.0)));
+    nameNew(*shape);
     page->addAnnotation(shape.get());
+    return {};
+}
+
+Result prepareReshape(Poppler::Document *doc, int pageIndex, int index, const QRectF &from, const QRectF &to, QString *name)
+{
+    Result error;
+    auto page = pageAt(doc, pageIndex, &error);
+    if (!page)
+        return error;
+    auto list = page->annotations();
+    if (index < 0 || index >= int(list.size()))
+        return Result::failure(QObject::tr("That annotation is gone."));
+    Poppler::Annotation *a = list[index].get();
+    if (a->subType() == Poppler::Annotation::AHighlight)
+        return Result::failure(QObject::tr("A highlight stays with its text."));
+    // Annotations from elsewhere may share a name, or have none.
+    QString unique = a->uniqueName();
+    int same = 0;
+    for (const auto &other : list)
+        same += !unique.isEmpty() && other->uniqueName() == unique;
+    if (unique.isEmpty() || same > 1) {
+        nameNew(*a);
+        unique = a->uniqueName();
+    }
+    *name = unique;
+
+    const QRectF f = from.normalized();
+    const auto map = [&](const QPointF &p) {
+        return QPointF(to.x() + (p.x() - f.x()) / std::max(1e-6, f.width()) * to.width(),
+                       to.y() + (p.y() - f.y()) / std::max(1e-6, f.height()) * to.height());
+    };
+    if (a->subType() == Poppler::Annotation::AInk) {
+        auto *ink = static_cast<Poppler::InkAnnotation *>(a);
+        QList<QVector<QPointF>> paths = ink->inkPaths();
+        for (auto &path : paths)
+            for (auto &point : path)
+                point = map(point);
+        ink->setInkPaths(paths);
+        // Poppler changes the ink list without marking the annotation for
+        // saving; touching its date writes the whole annotation, new points
+        // and all.
+        ink->setModificationDate(QDateTime::currentDateTime());
+    } else if (a->subType() == Poppler::Annotation::ALine) {
+        auto *line = static_cast<Poppler::LineAnnotation *>(a);
+        QVector<QPointF> points = line->linePoints();
+        for (auto &point : points)
+            point = map(point);
+        line->setLinePoints(points);
+        line->setModificationDate(QDateTime::currentDateTime());
+    }
     return {};
 }
 

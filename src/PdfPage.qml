@@ -20,6 +20,20 @@ Item {
                                      && (!dynamicXfa || (backend.xfaRevision >= 0 && backend.signatures.length >= 0))
                                      ? backend.fields(pageIndex) : []
     readonly property var annotationList: backend.generation >= 0 && visible ? backend.annotations(pageIndex) : []
+    readonly property var watermark: backend.generation >= 0 && visible ? backend.watermarkFrame(pageIndex) : ({})
+    // What the frame is on: the selected annotation here, or the watermark.
+    readonly property var selection: {
+        const s = win.selected
+        if (!s || s.page !== pageIndex) return null
+        if (s.watermark) return watermark.w ? { box: Qt.rect(watermark.x, watermark.y, watermark.w, watermark.h),
+                                                rotation: watermark.rotation, resizable: true, rotatable: true,
+                                                keepAspect: true, watermark: true } : null
+        for (const a of annotationList)
+            if (a.index === s.index && a.movable)
+                return { box: Qt.rect(a.box.x, a.box.y, a.box.w, a.box.h), rotation: a.rotation, resizable: a.resizable,
+                         rotatable: a.rotatable, keepAspect: a.type === "stamp", index: a.index }
+        return null
+    }
 
     height: pageHeight
 
@@ -107,6 +121,32 @@ Item {
             }
         }
 
+        // The watermark, to select by clicking on it: its own shape, turned.
+        Item {
+            visible: root.watermark.w !== undefined && win.tool === "select"
+            x: (root.watermark.x || 0) * root.pageWidth
+            y: (root.watermark.y || 0) * root.pageHeight
+            width: (root.watermark.w || 0) * root.pageWidth
+            height: (root.watermark.h || 0) * root.pageHeight
+            rotation: root.watermark.rotation || 0
+            transformOrigin: Item.Center
+            Rectangle {
+                anchors.fill: parent
+                color: "transparent"
+                border.color: theme.accent
+                border.width: 1
+                opacity: 0.6
+                visible: wmHover.hovered && !(root.selection && root.selection.watermark)
+            }
+            HoverHandler { id: wmHover }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: win.selected = { page: root.pageIndex, watermark: true }
+                onDoubleClicked: watermarkDialog.open()
+            }
+        }
+
         // Annotations, for selecting and deleting in the select tool.
         Repeater {
             model: root.annotationList
@@ -124,7 +164,8 @@ Item {
                     radius: Math.min(4, theme.radius)
                     border.width: 2
                     border.color: theme.accent
-                    visible: parent.isSelected || (hover.hovered && win.tool === "select")
+                    // The selected one gets the frame with handles instead.
+                    visible: (parent.isSelected && root.selection === null) || (hover.hovered && win.tool === "select" && !parent.isSelected)
                     opacity: parent.isSelected ? 1 : 0.5
                 }
                 HoverHandler { id: hover; enabled: win.tool === "select" }
@@ -140,6 +181,28 @@ Item {
                 ToolTip.delay: 300
                 ToolTip.text: (modelData.author ? modelData.author + ": " : "") + modelData.contents
             }
+        }
+
+        // The frame for moving, resizing, and turning the selected object.
+        SelectionFrame {
+            anchors.fill: parent
+            z: 8
+            visible: root.selection !== null && win.tool === "select"
+            enabled: visible
+            pageWidth: root.pageWidth
+            pageHeight: root.pageHeight
+            box: root.selection ? root.selection.box : Qt.rect(0, 0, 0, 0)
+            turn: root.selection ? root.selection.rotation : 0
+            resizable: root.selection ? root.selection.resizable : false
+            rotatable: root.selection ? root.selection.rotatable : false
+            keepAspect: root.selection ? root.selection.keepAspect : false
+            onCommitted: function (box, rotation) {
+                const s = root.selection
+                if (!s) return
+                if (s.watermark) Qt.callLater(backend.transformWatermark, root.pageIndex, box, rotation)
+                else Qt.callLater(backend.transformAnnotation, root.pageIndex, s.index, box, rotation)
+            }
+            onOpened: if (root.selection && root.selection.watermark) watermarkDialog.open()
         }
 
         // Form fields.

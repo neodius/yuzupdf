@@ -29,7 +29,7 @@ Rectangle {
             ["Enter", qsTr("Place the signature in the middle of the page")],
             ["G", qsTr("Signatures panel")] ] },
         { title: qsTr("Actions (the left rail)"), keys: [
-            ["V  Esc", qsTr("Select, fill forms")],
+            ["V  Esc", qsTr("Select, fill forms; click an object to move, resize, or turn it")],
             ["Tab", qsTr("Next form field")],
             ["H", qsTr("Highlight: click a word or drag over text")],
             ["N", qsTr("Sticky note")],

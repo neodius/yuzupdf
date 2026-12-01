@@ -15,6 +15,7 @@
 #include "pagerenderer.h"
 #include "pdfops.h"
 #include "pdftools.h"
+#include "annotedit.h"
 #include "signaturelooks.h"
 #include "signer.h"
 #include "signfield.h"
@@ -1195,6 +1196,132 @@ private slots:
         QCOMPARE(backend.marks().size(), 1);
         backend.undo();
         QCOMPARE(backend.search("Sheet 1").size(), 1);
+    }
+
+    // How much of `rect` on page 0 of a file is inked, at 72 dpi.
+    static double inkAt(const QString &path, const QRectF &rect, int page = 0) { return inkIn(path, page, rect); }
+
+    void movesResizesAndRotatesAnnotations()
+    {
+        QTemporaryDir dir;
+        QString error;
+        auto doc = PdfOps::load(FIXTURE, {}, &error);
+        // A text box, a drawing, a rectangle, an arrow, and a picture, all
+        // in the empty lower part of page 1.
+        QVERIFY(PdfOps::addFreeText(doc.get(), 0, QRectF(0.1, 0.7, 0.3, 0.04), "Moved words here", "#000000", 14).ok);
+        QVERIFY(PdfOps::addInk(doc.get(), 0, {{QPointF(0.1, 0.8), QPointF(0.2, 0.85), QPointF(0.3, 0.8)}}, "#000000", 3).ok);
+        QVERIFY(PdfOps::addShape(doc.get(), 0, "rectangle", QPointF(0.5, 0.7), QPointF(0.7, 0.78), "#000000", 3).ok);
+        QVERIFY(PdfOps::addShape(doc.get(), 0, "arrow", QPointF(0.5, 0.85), QPointF(0.7, 0.9), "#000000", 3).ok);
+        QImage picture(200, 100, QImage::Format_ARGB32);
+        picture.fill(Qt::black);
+        QVERIFY(PdfOps::addImageStamp(doc.get(), 0, QRectF(0.75, 0.7, 0.2, 0.05), picture).ok);
+        const QString placed = dir.filePath("placed.pdf");
+        QVERIFY(PdfOps::saveWithChanges(doc.get(), placed).ok);
+
+        doc = PdfOps::load(placed, {}, &error);
+        QHash<QString, int> indexOf;
+        for (const auto &v : PdfOps::annotations(doc.get(), 0)) {
+            const auto a = v.toObject();
+            QVERIFY2(!a["name"].toString().isEmpty() || a["type"].toString() == "unknown", "new annotations are named");
+            indexOf[a["type"].toString() + (a["type"].toString() == "line" && indexOf.contains("line") ? "2" : "")] = a["index"].toInt();
+        }
+        // Move every one of them up into the blank band at 0.6, turned 30
+        // degrees, one version after another.
+        QString current = placed;
+        const QStringList kinds{"text", "ink", "shape", "line", "stamp"};
+        for (int k = 0; k < kinds.size(); ++k) {
+            doc = PdfOps::load(current, {}, &error);
+            const int index = indexOf.value(kinds[k]);
+            QJsonObject a;
+            for (const auto &v : PdfOps::annotations(doc.get(), 0))
+                if (v.toObject()["index"].toInt() == index)
+                    a = v.toObject();
+            QCOMPARE(a["type"].toString(), kinds[k]);
+            const QJsonObject r = a["rect"].toObject();
+            const QRectF from(r["x"].toDouble(), r["y"].toDouble(), r["w"].toDouble(), r["h"].toDouble());
+            const QRectF to(0.05 + 0.19 * k, 0.6, from.width() * 0.8, from.height() * 1.2);
+            QString name;
+            QVERIFY(PdfOps::prepareReshape(doc.get(), 0, index, from, to, &name).ok);
+            QVERIFY(!name.isEmpty());
+            const QString staged = dir.filePath(QString("staged%1.pdf").arg(k)), next = dir.filePath(QString("v%1.pdf").arg(k));
+            QVERIFY(PdfOps::saveWithChanges(doc.get(), staged).ok);
+            const auto result = AnnotEdit::place(staged, next, {}, 0, name, to, 30);
+            QVERIFY2(result.ok, qPrintable(kinds[k] + ": " + result.error));
+            const auto extras = AnnotEdit::extras(next, {}, 0);
+            QVERIFY(extras.contains(name));
+            QCOMPARE(qRound(extras[name].rotation), 30);
+            QVERIFY(std::abs(extras[name].box.x() - to.x()) < 0.002 && std::abs(extras[name].box.width() - to.width()) < 0.002);
+            // It's drawn where it went, and gone from where it was.
+            QVERIFY2(inkAt(next, extras[name].box.adjusted(-0.03, -0.03, 0.03, 0.03)) > 0.002, qPrintable(kinds[k]));
+            current = next;
+        }
+        doc = PdfOps::load(current, {}, &error);
+        // Nothing is left in the lower band where they started, but the
+        // line printed across the page there.
+        QVERIFY(inkAt(current, QRectF(0.08, 0.69, 0.25, 0.06)) < 0.002);
+        QVERIFY(inkAt(current, QRectF(0.72, 0.72, 0.25, 0.06)) < 0.002);
+        // The text box kept its words, re-laid at the new size, not
+        // stretched; the boundary holds the turned box.
+        const auto byIndex = [&](int index) {
+            for (const auto &v : PdfOps::annotations(doc.get(), 0))
+                if (v.toObject()["index"].toInt() == index)
+                    return v.toObject();
+            return QJsonObject();
+        };
+        const auto text = byIndex(indexOf["text"]);
+        QCOMPARE(text["contents"].toString(), QString("Moved words here"));
+        QVERIFY(text["rect"].toObject()["h"].toDouble() > 0.06);
+
+        // Turning back to 0 and moving again starts from the placed box.
+        const auto extras = AnnotEdit::extras(current, {}, 0);
+        const QString stampName = byIndex(indexOf["stamp"])["name"].toString();
+        const QRectF stampBox = extras[stampName].box;
+        const QString back = dir.filePath("back.pdf");
+        QVERIFY(AnnotEdit::place(current, back, {}, 0, stampName, stampBox.translated(0, 0.1), 0).ok);
+        const auto again = AnnotEdit::extras(back, {}, 0);
+        QCOMPARE(again[stampName].rotation, 0.0);
+        QVERIFY(inkAt(back, again[stampName].box.adjusted(0.01, 0.01, -0.01, -0.01)) > 0.9); // the black picture, whole
+
+        // Highlights stay with their text.
+        doc = PdfOps::load(FIXTURE, {}, &error);
+        QVERIFY(PdfOps::addHighlight(doc.get(), 1, QRectF(0.05, 0.05, 0.9, 0.12), "#FFE45C").ok);
+        QString name;
+        QVERIFY(!PdfOps::prepareReshape(doc.get(), 1, 0, QRectF(0, 0, 1, 1), QRectF(0, 0, 1, 1), &name).ok);
+        QVERIFY(!AnnotEdit::place(placed, dir.filePath("x.pdf"), {}, 0, "no-such-name", QRectF(0.1, 0.1, 0.1, 0.1), 0).ok);
+    }
+
+    void backendMovesObjects()
+    {
+        if (PdfOps::qpdfPath().isEmpty())
+            QSKIP("qpdf is not installed");
+        FakePicker picker;
+        Backend backend(&picker, new PageRenderer);
+        backend.open(FIXTURE);
+        backend.addFreeText(0, QRectF(0.1, 0.7, 0.3, 0.04), "Box", "#000000", 12);
+        QVariantMap box = backend.annotations(0).last().toMap();
+        QCOMPARE(box["type"].toString(), QString("text"));
+        QVERIFY(box["movable"].toBool() && box["rotatable"].toBool());
+        backend.transformAnnotation(0, box["index"].toInt(), QRectF(0.2, 0.6, 0.3, 0.04), 90);
+        box = backend.annotations(0).last().toMap();
+        QCOMPARE(qRound(box["rotation"].toDouble()), 90);
+        QVERIFY(std::abs(box["box"].toMap()["x"].toDouble() - 0.2) < 0.002);
+        backend.undo();
+        QCOMPARE(qRound(backend.annotations(0).last().toMap()["rotation"].toDouble()), 0);
+
+        // The watermark: moved, made bigger, and turned, on every page.
+        backend.addWatermark({{"text", "MOVE ME"}, {"angle", 0}, {"opacity", 1}, {"color", "#000000"}});
+        QVariantMap frame = backend.watermarkFrame(0);
+        QVERIFY(!frame.isEmpty());
+        QCOMPARE(qRound(frame["rotation"].toDouble()), 0);
+        const double w = frame["w"].toDouble();
+        backend.transformWatermark(0, QRectF(0.1, 0.1, w * 0.5, frame["h"].toDouble() * 0.5), 30);
+        frame = backend.watermarkFrame(1);
+        QCOMPARE(qRound(frame["rotation"].toDouble()), 30);
+        QVERIFY(std::abs(frame["w"].toDouble() - w * 0.5) < 0.01);
+        QVERIFY(std::abs(frame["x"].toDouble() - 0.1) < 0.01);
+        QCOMPARE(backend.marks().size(), 1);
+        // It's drawn there, not in the middle any more.
+        QVERIFY(inkIn(backend.currentVersionPath(), 1, QRectF(0.08, 0.05, w * 0.6, 0.2)) > 0.01);
     }
 
     void protectsAndUnprotects()

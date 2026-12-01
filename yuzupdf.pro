@@ -12,6 +12,7 @@ HEADERS += \
     src/pagerenderer.h \
     src/pdfops.h \
     src/pdftools.h \
+    src/annotedit.h \
     src/portalfilepicker.h \
     src/signer.h \
     src/theme.h \
@@ -31,6 +32,7 @@ SOURCES += \
     src/pagerenderer.cpp \
     src/pdfops.cpp \
     src/pdftools.cpp \
+    src/annotedit.cpp \
     src/portalfilepicker.cpp \
     src/signer.cpp \
     src/theme.cpp \

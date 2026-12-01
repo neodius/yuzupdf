@@ -120,6 +120,13 @@ public:
     // Checks every signature again (after installing a root certificate, say).
     Q_INVOKABLE void verifySignatures();
     Q_INVOKABLE void removeAnnotation(int page, int index);
+    // Moves, resizes, and rotates annotation `index`: box is its unrotated
+    // box (normalized), rotation degrees clockwise. Highlights stay put.
+    Q_INVOKABLE void transformAnnotation(int page, int index, const QRectF &box, double rotation);
+    // The watermark on a page as a box to move, size, and turn: {x, y, w,
+    // h (normalized, unrotated), rotation}, or empty when there's none.
+    Q_INVOKABLE QVariantMap watermarkFrame(int page) const;
+    Q_INVOKABLE void transformWatermark(int page, const QRectF &box, double rotation);
 
     Q_INVOKABLE void deletePage(int page);
     Q_INVOKABLE void rotatePage(int page, int degrees);
@@ -267,6 +274,12 @@ private:
     QList<QByteArray> m_versionPasswords; // each version's password (protecting changes it)
     bool m_untitled = false;
     QList<int> m_extractPages;
+    // Read once per version: the document's marks, and each page's
+    // annotation extras (rotation, unrotated box).
+    mutable QString m_marksVersion;
+    mutable QVariantList m_marks;
+    mutable QHash<int, QVariantMap> m_extras;
+    mutable QString m_extrasVersion;
     int m_splitEvery = 1;
     int m_exportDpi = 150;
     QString m_newPaper;

@@ -32,12 +32,16 @@ Flickable {
         RowLayout {
             visible: win.section === "select"
             spacing: 4
-            Caption { text: win.dynamicXfa ? qsTr("Click a field to fill it") : qsTr("Click a field to fill it, or an annotation to select it") }
+            Caption { text: win.dynamicXfa ? qsTr("Click a field to fill it")
+                            : win.selected ? qsTr("Drag to move, a corner to resize, the dot to turn; Shift keeps the shape")
+                            : qsTr("Click a field to fill it, or an object to move, resize, or turn it") }
             Divider {}
             OptionButton { iconPath: Icons.nextField; label: qsTr("Next field"); key: "Tab"; visible: !win.dynamicXfa
                 onClicked: { const f = win.focusedField; win.nextField(f ? f.page : -1, f ? f.id : -1, false) } }
             OptionButton { iconPath: Icons.trash; label: qsTr("Delete selected"); key: "Del"; enabled: win.selected !== null
-                onClicked: { backend.removeAnnotation(win.selected.page, win.selected.index); win.selected = null } }
+                onClicked: win.deleteSelected() }
+            OptionButton { iconPath: Icons.rotateLeft; label: qsTr("Turn left"); enabled: win.selectionTurnable; onClicked: win.turnSelected(-90) }
+            OptionButton { iconPath: Icons.rotateRight; label: qsTr("Turn right"); enabled: win.selectionTurnable; onClicked: win.turnSelected(90) }
             OptionButton { iconPath: Icons.clear; label: qsTr("Clear selection"); key: "Esc"; enabled: win.selected !== null; onClicked: win.selected = null }
         }
 
@@ -70,7 +74,7 @@ Flickable {
             }
             Divider {}
             OptionButton { iconPath: Icons.trash; label: qsTr("Delete selected"); key: "Del"; enabled: win.selected !== null
-                onClicked: { backend.removeAnnotation(win.selected.page, win.selected.index); win.selected = null } }
+                onClicked: win.deleteSelected() }
             Divider {}
             Caption { text: qsTr("Click where the note goes") }
         }

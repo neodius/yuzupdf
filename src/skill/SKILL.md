@@ -54,5 +54,8 @@ yuzupdf unsign IN OUT [--field NAME] [--remove-field]   # clear signatures; all 
 - Watermarks, stamps, flattening, OCR, compressing, and protecting rewrite
   the file and break existing signatures; do them before signing. `unsign`
   is appended, so earlier signatures stay valid.
+- Moving, resizing, or turning an annotation or the watermark is done in the
+  window (Select, then drag its frame); `watermark` can place one with
+  `--angle` and `--font-size`.
 - For anything visual (annotating, placing a stamp by eye), open the app:
   `yuzupdf open FILE`.

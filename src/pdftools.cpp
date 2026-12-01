@@ -527,8 +527,9 @@ QString pagesText(const QList<int> &pages)
 
 QJsonObject watermarkSettings(const Watermark &mark)
 {
-    return {{"text", mark.text}, {"color", mark.color}, {"opacity", mark.opacity}, {"fontSize", mark.fontSize},
-            {"angle", mark.angle}, {"behind", mark.behind}, {"pages", pagesText(mark.pages)}};
+    return {{"text", mark.text},     {"color", mark.color},         {"opacity", mark.opacity},
+            {"fontSize", mark.fontSize}, {"angle", mark.angle},       {"behind", mark.behind},
+            {"offsetX", mark.offset.x()}, {"offsetY", mark.offset.y()}, {"pages", pagesText(mark.pages)}};
 }
 
 QJsonObject headerFooterSettings(const HeaderFooter &spec)
@@ -570,36 +571,44 @@ Result watermark(const QString &in, const QString &out, const Watermark &mark, c
     return watermarkInto(in, out, mark, password);
 }
 
+WatermarkLayout layoutWatermark(const Watermark &mark, const QSizeF &size)
+{
+    QFont font = markFont(100, true);
+    const QStringList lines = mark.text.split('\n');
+    QFontMetricsF metrics(font);
+    double widest = 1;
+    for (const QString &line : lines)
+        widest = std::max(widest, metrics.horizontalAdvance(line));
+    double fontSize = mark.fontSize;
+    if (fontSize <= 0) {
+        // As large as fits: the longest line across 80% of the page along
+        // the chosen angle.
+        const double radians = qDegreesToRadians(mark.angle);
+        const double c = std::abs(std::cos(radians)), s = std::abs(std::sin(radians));
+        const double room = 0.8 * std::min(c > 0.01 ? size.width() / c : 1e9, s > 0.01 ? size.height() / s : 1e9);
+        const double tall = metrics.height() * lines.size();
+        fontSize = std::min(100 * room / widest, 100 * 0.8 * std::min(size.width(), size.height()) / tall);
+    }
+    fontSize = std::clamp(fontSize, 4.0, 600.0);
+    const double scale = fontSize / 100;
+    return {fontSize, QSizeF(widest * scale, metrics.height() * lines.size() * scale),
+            QPointF(size.width() * (0.5 + mark.offset.x()), size.height() * (0.5 + mark.offset.y()))};
+}
+
 Result watermarkInto(const QString &in, const QString &out, const Watermark &mark, const QByteArray &password)
 {
     return stampPages(in, out, password, mark.pages, mark.behind, "watermark", watermarkSettings(mark),
                       [&](QPainter &painter, const QSizeF &size, int, int, int) {
-                          QFont font = markFont(100, true);
-                          const QStringList lines = mark.text.split('\n');
-                          double fontSize = mark.fontSize;
-                          if (fontSize <= 0) {
-                              // As large as fits: the longest line across 80% of
-                              // the page along the chosen angle.
-                              QFontMetricsF metrics(font);
-                              double widest = 1;
-                              for (const QString &line : lines)
-                                  widest = std::max(widest, metrics.horizontalAdvance(line));
-                              const double radians = qDegreesToRadians(mark.angle);
-                              const double c = std::abs(std::cos(radians)), s = std::abs(std::sin(radians));
-                              const double room = 0.8 * std::min(c > 0.01 ? size.width() / c : 1e9,
-                                                                 s > 0.01 ? size.height() / s : 1e9);
-                              const double tall = metrics.height() * lines.size();
-                              fontSize = std::min(100 * room / widest, 100 * 0.8 * std::min(size.width(), size.height()) / tall);
-                          }
-                          font.setPointSizeF(std::clamp(fontSize, 6.0, 400.0));
+                          const WatermarkLayout layout = layoutWatermark(mark, size);
+                          QFont font = markFont(layout.fontSize, true);
                           painter.setFont(font);
                           painter.setOpacity(std::clamp(mark.opacity, 0.02, 1.0));
                           painter.setPen(QColor(mark.color));
-                          painter.translate(size.width() / 2, size.height() / 2);
+                          painter.translate(layout.centre);
                           painter.rotate(-mark.angle);
-                          const QFontMetricsF metrics(font);
-                          const double h = metrics.height() * lines.size();
-                          painter.drawText(QRectF(-size.width() * 2, -h / 2, size.width() * 4, h), Qt::AlignCenter,
+                          const QSizeF b = layout.block;
+                          // Wide enough that the font's own rounding never wraps a line.
+                          painter.drawText(QRectF(-b.width(), -b.height() / 2, b.width() * 2, b.height()), Qt::AlignCenter,
                                            mark.text);
                       });
 }

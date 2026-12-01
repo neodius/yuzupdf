@@ -12,6 +12,7 @@ AppDialog {
     width: Math.min(460, parent.width - 32)
     title: existing ? qsTr("Edit watermark") : qsTr("Add watermark")
     property var existing: null // {kind, settings, pages}
+    property real customAngle: NaN
 
     Settings {
         id: settings
@@ -29,7 +30,10 @@ AppDialog {
         markText.text = s.text
         swatches.current = s.color
         opacitySlider.value = s.opacity
-        angle.currentIndex = [0, 45, 90].indexOf(Number(s.angle)) >= 0 ? [0, 45, 90].indexOf(Number(s.angle)) : 1
+        // An angle it was turned to by hand stays a choice of its own.
+        const a = Number(s.angle)
+        customAngle = [0, 45, 90].indexOf(a) >= 0 ? NaN : a
+        angle.currentIndex = [0, 45, 90].indexOf(a) >= 0 ? [0, 45, 90].indexOf(a) : 3
         behind.checked = s.behind === true || s.behind === "true"
         pages.text = existing ? existing.settings.pages || "" : ""
     }
@@ -41,10 +45,22 @@ AppDialog {
         settings.text = markText.text
         settings.color = swatches.current
         settings.opacity = opacitySlider.value
-        settings.angle = [0, 45, 90][angle.currentIndex]
+        const chosenAngle = angle.currentIndex < 3 ? [0, 45, 90][angle.currentIndex] : customAngle
+        if (angle.currentIndex < 3) settings.angle = chosenAngle
         settings.behind = behind.checked
-        backend.addWatermark({ text: markText.text, color: swatches.current, opacity: opacitySlider.value,
-                               angle: settings.angle, behind: behind.checked, pages: pages.text })
+        const params = { text: markText.text, color: swatches.current, opacity: opacitySlider.value,
+                         angle: chosenAngle, behind: behind.checked, pages: pages.text }
+        // Where it was dragged and how big it was made stay, unless the
+        // angle changed here.
+        if (existing && Number(existing.settings.angle) === params.angle) {
+            params.fontSize = existing.settings.fontSize
+            params.offsetX = existing.settings.offsetX
+            params.offsetY = existing.settings.offsetY
+        } else if (existing) {
+            params.offsetX = existing.settings.offsetX
+            params.offsetY = existing.settings.offsetY
+        }
+        backend.addWatermark(params)
     }
 
     GridLayout {
@@ -62,7 +78,8 @@ AppDialog {
             Label { text: Math.round(opacitySlider.value * 100) + "%"; Layout.preferredWidth: 40 }
         }
         Label { text: qsTr("Angle") }
-        ComboBox { id: angle; Layout.fillWidth: true; model: [qsTr("Across"), qsTr("Diagonal"), qsTr("Up the side")] }
+        ComboBox { id: angle; Layout.fillWidth: true; model: [qsTr("Across"), qsTr("Diagonal"), qsTr("Up the side")]
+                   .concat(isNaN(dialog.customAngle) ? [] : [qsTr("As turned (%1°)").arg(Math.round(dialog.customAngle))]) }
         Label { text: qsTr("Pages") }
         TextField { id: pages; Layout.fillWidth: true; placeholderText: qsTr("All, or like 1-3, 5") }
         Item { width: 1 }

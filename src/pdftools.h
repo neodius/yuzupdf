@@ -11,6 +11,7 @@
 #include <QDateTime>
 #include <QJsonObject>
 #include <QList>
+#include <QPointF>
 #include <QSizeF>
 #include <QString>
 #include <QStringList>
@@ -69,8 +70,17 @@ struct Watermark {
     double fontSize = 0; // 0: as large as fits across the page
     double angle = 45;   // degrees, counterclockwise
     bool behind = false; // under the page's content instead of over it
+    QPointF offset;      // of its middle from the page's, in fractions of the page
     QList<int> pages;    // empty: every page
 };
+// Where a watermark lands on a page of `size` points: the font size used,
+// the text's unrotated size, and its middle.
+struct WatermarkLayout {
+    double fontSize;
+    QSizeF block;
+    QPointF centre;
+};
+WatermarkLayout layoutWatermark(const Watermark &mark, const QSizeF &size);
 // Fails with code "hidden" when behind is set and the page's own content
 // (an opaque background, say) would cover the watermark completely.
 Result watermark(const QString &in, const QString &out, const Watermark &mark, const QByteArray &password);

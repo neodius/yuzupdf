@@ -181,6 +181,40 @@ ApplicationWindow {
 
     function toast(message, isError) { toaster.show(message, isError) }
 
+    // The selection is an annotation ({page, index}) or the watermark
+    // ({page, watermark: true}).
+    function deleteSelected() {
+        const s = selected
+        selected = null
+        if (!s) return
+        if (s.watermark) backend.removeMarks("watermark")
+        else backend.removeAnnotation(s.page, s.index)
+    }
+    // Turns the selected object a quarter turn (or any number of degrees).
+    function turnSelected(degrees) {
+        const s = selected
+        if (!s) return
+        if (s.watermark) {
+            const f = backend.watermarkFrame(s.page)
+            if (f.w) backend.transformWatermark(s.page, Qt.rect(f.x, f.y, f.w, f.h), f.rotation + degrees)
+            return
+        }
+        for (const a of backend.annotations(s.page)) {
+            if (a.index !== s.index) continue
+            if (!a.rotatable) { toast(qsTr("A sticky note or highlight can't be turned."), false); return }
+            // Turning a quarter, the box keeps its look on screen: swap
+            // width and height in points, about the same middle.
+            backend.transformAnnotation(s.page, s.index, Qt.rect(a.box.x, a.box.y, a.box.w, a.box.h), a.rotation + degrees)
+        }
+    }
+    readonly property bool selectionTurnable: {
+        const s = selected
+        if (!s || backend.generation < 0) return false
+        if (s.watermark) return true
+        for (const a of backend.annotations(s.page)) if (a.index === s.index) return a.rotatable === true
+        return false
+    }
+
     // Space: sign the next empty signature field, or place a new stamp.
     function primaryAction() {
         if (!backend.loaded) { backend.chooseFile(); return }
@@ -342,7 +376,7 @@ ApplicationWindow {
     Shortcut { sequence: "Alt+Down"; context: Qt.ApplicationShortcut; enabled: win.docKeys && win.currentPage < backend.pageCount - 1; onActivated: { const p = win.currentPage; backend.movePage(p, p + 1); view.showPage(p + 1) } }
     Shortcut { sequence: "Ctrl+B"; context: Qt.ApplicationShortcut; enabled: win.docKeys && !win.dynamicXfa; onActivated: backend.insertBlankPage(win.currentPage) }
     Shortcut { sequence: "Ctrl+I"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: backend.chooseInsert(win.currentPage) }
-    Shortcut { sequences: ["Del", "Backspace"]; context: Qt.ApplicationShortcut; enabled: win.docKeys && win.selected !== null; onActivated: { backend.removeAnnotation(win.selected.page, win.selected.index); win.selected = null } }
+    Shortcut { sequences: ["Del", "Backspace"]; context: Qt.ApplicationShortcut; enabled: win.docKeys && win.selected !== null; onActivated: win.deleteSelected() }
     Shortcut { sequences: ["Return", "Enter"]; context: Qt.ApplicationShortcut; enabled: win.docKeys && win.tool === "sign"; onActivated: view.placeStampInMiddle() }
 
     // Right-to-left languages mirror the window; the Translator sets the
@@ -574,7 +608,8 @@ ApplicationWindow {
         anchors.centerIn: parent
         modal: true
         title: qsTr("Unsaved changes")
-        Label { width: Math.min(360, win.width - 96); wrapMode: Text.Wrap; text: qsTr("%1 has changes that aren't saved.").arg(backend.fileName) }
+        width: Math.min(420, win.width - 32)
+        Label { width: discardDialog.availableWidth; wrapMode: Text.Wrap; text: qsTr("%1 has changes that aren't saved.").arg(backend.fileName) }
         footer: DialogButtonBox {
             Button { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
             Button { text: qsTr("Discard"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole

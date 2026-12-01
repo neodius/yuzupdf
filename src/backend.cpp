@@ -18,6 +18,8 @@
 #include "xfaengine.h"
 #include "pdftools.h"
 #include "signfield.h"
+#include "annotedit.h"
+#include <cmath>
 #include <QLocale>
 #include <QPointer>
 #include <QSaveFile>
@@ -680,7 +682,135 @@ QVariantList Backend::fields(int page) const
 
 QVariantList Backend::annotations(int page) const
 {
-    return m_doc && !dynamicXfa() ? PdfOps::annotations(m_doc.get(), page).toVariantList() : QVariantList();
+    if (!m_doc || dynamicXfa())
+        return {};
+    QVariantList list = PdfOps::annotations(m_doc.get(), page).toVariantList();
+    // Moved or turned ones: their unrotated box and their rotation.
+    const QString version = m_versions.value(m_index);
+    if (m_extrasVersion != version) {
+        m_extras.clear();
+        m_extrasVersion = version;
+    }
+    if (!m_extras.contains(page)) {
+        QVariantMap byName;
+        const auto extras = AnnotEdit::extras(version, m_password, page);
+        for (auto it = extras.begin(); it != extras.end(); ++it)
+            byName.insert(it.key(), QVariantMap{{"rotation", it.value().rotation},
+                                                {"box", QVariantMap{{"x", it.value().box.x()}, {"y", it.value().box.y()},
+                                                                    {"w", it.value().box.width()}, {"h", it.value().box.height()}}}});
+        m_extras.insert(page, byName);
+    }
+    const QVariantMap byName = m_extras.value(page);
+    for (QVariant &value : list) {
+        QVariantMap a = value.toMap();
+        const QVariantMap extra = byName.value(a.value("name").toString()).toMap();
+        a["rotation"] = extra.value("rotation", 0.0);
+        a["box"] = extra.contains("box") ? extra.value("box") : a.value("rect");
+        // What can be done with it once placed.
+        const QString type = a.value("type").toString();
+        const bool note = type == "text" && !a.value("textBox").toBool();
+        a["movable"] = type != "highlight";
+        a["resizable"] = type != "highlight" && !note;
+        a["rotatable"] = type != "highlight" && !note;
+        value = a;
+    }
+    return list;
+}
+
+void Backend::transformAnnotation(int page, int index, const QRectF &box, double rotation)
+{
+    if (!m_doc || busy() || refuseOnDynamicXfa())
+        return;
+    QRectF from;
+    for (const QVariant &v : annotations(page)) {
+        const QVariantMap a = v.toMap();
+        if (a.value("index").toInt() != index)
+            continue;
+        const QVariantMap b = a.value("box").toMap();
+        from = QRectF(b.value("x").toDouble(), b.value("y").toDouble(), b.value("w").toDouble(), b.value("h").toDouble());
+    }
+    if (from.isNull()) {
+        emit errorOccurred(tr("That annotation is gone."));
+        return;
+    }
+    QString name;
+    auto result = PdfOps::prepareReshape(m_doc.get(), page, index, from, box.normalized(), &name);
+    if (!result.ok) {
+        emit errorOccurred(result.error);
+        reload();
+        return;
+    }
+    warnIfSigned();
+    const QString staged = m_work->filePath("reshape.pdf");
+    result = PdfOps::saveWithChanges(m_doc.get(), staged);
+    const QString out = nextVersionPath();
+    if (result.ok)
+        result = AnnotEdit::place(staged, out, m_password, page, name, box.normalized(), std::fmod(rotation, 360.0));
+    QFile::remove(staged);
+    if (!result.ok) {
+        QFile::remove(out);
+        emit errorOccurred(result.error);
+        reload();
+        return;
+    }
+    pushVersion(out);
+}
+
+QVariantMap Backend::watermarkFrame(int page) const
+{
+    if (!m_doc || dynamicXfa() || page < 0 || page >= pageCount())
+        return {};
+    const QString version = m_versions.value(m_index);
+    if (m_marksVersion != version) {
+        m_marksVersion = version;
+        m_marks = marks();
+    }
+    for (const QVariant &v : std::as_const(m_marks)) {
+        const QVariantMap m = v.toMap();
+        if (m.value("kind").toString() != "watermark")
+            continue;
+        const QVariantMap s = m.value("settings").toMap();
+        PdfTools::Watermark mark;
+        mark.text = s.value("text").toString();
+        mark.fontSize = s.value("fontSize").toDouble();
+        mark.angle = s.value("angle").toDouble();
+        mark.offset = QPointF(s.value("offsetX").toDouble(), s.value("offsetY").toDouble());
+        QString error;
+        const QString pages = s.value("pages").toString();
+        if (!pages.isEmpty() && !PdfTools::parsePages(pages, pageCount(), &error).contains(page))
+            return {};
+        const QSizeF size = pageSize(page);
+        const auto layout = PdfTools::layoutWatermark(mark, size);
+        const double w = layout.block.width() / size.width(), h = layout.block.height() / size.height();
+        return {{"x", layout.centre.x() / size.width() - w / 2}, {"y", layout.centre.y() / size.height() - h / 2},
+                {"w", w}, {"h", h}, {"rotation", -mark.angle}, {"settings", s}};
+    }
+    return {};
+}
+
+void Backend::transformWatermark(int page, const QRectF &box, double rotation)
+{
+    const QVariantMap frame = watermarkFrame(page);
+    if (frame.isEmpty())
+        return;
+    QVariantMap settings = frame.value("settings").toMap();
+    // The font grows with the box; the middle and the angle go where they
+    // were put. Every page with the watermark follows.
+    const QSizeF size = pageSize(page);
+    PdfTools::Watermark mark;
+    mark.text = settings.value("text").toString();
+    mark.fontSize = settings.value("fontSize").toDouble();
+    mark.angle = settings.value("angle").toDouble();
+    mark.offset = QPointF(settings.value("offsetX").toDouble(), settings.value("offsetY").toDouble());
+    const auto layout = PdfTools::layoutWatermark(mark, size);
+    const double scale = box.width() * size.width() / std::max(1.0, layout.block.width());
+    settings["fontSize"] = std::clamp(layout.fontSize * scale, 4.0, 600.0);
+    settings["offsetX"] = box.center().x() - 0.5;
+    settings["offsetY"] = box.center().y() - 0.5;
+    double angle = -std::fmod(rotation, 360.0);
+    settings["angle"] = angle;
+    settings["quiet"] = true;
+    addWatermark(settings);
 }
 
 void Backend::setFieldText(int page, int id, const QString &text)
@@ -1225,6 +1355,7 @@ void Backend::addWatermark(const QVariantMap &params)
     mark.fontSize = params.value("fontSize", 0).toDouble();
     mark.angle = params.value("angle", mark.angle).toDouble();
     mark.behind = params.value("behind").toBool();
+    mark.offset = QPointF(params.value("offsetX").toDouble(), params.value("offsetY").toDouble());
     QString error;
     const QString pages = params.value("pages").toString();
     mark.pages = pages.trimmed().isEmpty() ? QList<int>() : PdfTools::parsePages(pages, pageCount(), &error);
@@ -1237,7 +1368,7 @@ void Backend::addWatermark(const QVariantMap &params)
     if (applyFile([&](const QString &in, const QString &out) {
             return replaceMark(in, out, password, replacing ? "watermark" : QString(),
                                [&](const QString &from, const QString &to) { return PdfTools::watermark(from, to, mark, password); });
-        }) && replacing)
+        }) && replacing && !params.value("quiet").toBool())
         emit notice(tr("Watermark updated."));
 }
 
