@@ -21,6 +21,7 @@ Flickable {
     component Caption: Label { color: "#7a7a82"; font.pixelSize: 12 }
 
     readonly property bool hasPages: backend.loaded && !win.dynamicXfa
+    readonly property bool wide: width > 900
 
     RowLayout {
         id: row
@@ -78,6 +79,17 @@ Flickable {
         RowLayout {
             visible: win.section === "draw"
             spacing: 4
+            OptionButton { iconPath: Icons.pen; label: bar.wide ? qsTr("Pen") : ""; active: win.drawShape === "pen"; onClicked: win.drawShape = "pen"
+                ToolTip.visible: hovered; ToolTip.text: qsTr("Pen") }
+            OptionButton { iconPath: Icons.rectangle; label: bar.wide ? qsTr("Rectangle") : ""; active: win.drawShape === "rectangle"; onClicked: win.drawShape = "rectangle"
+                ToolTip.visible: hovered; ToolTip.text: qsTr("Rectangle") }
+            OptionButton { iconPath: Icons.ellipse; label: bar.wide ? qsTr("Ellipse") : ""; active: win.drawShape === "ellipse"; onClicked: win.drawShape = "ellipse"
+                ToolTip.visible: hovered; ToolTip.text: qsTr("Ellipse") }
+            OptionButton { iconPath: Icons.line; label: bar.wide ? qsTr("Line") : ""; active: win.drawShape === "line"; onClicked: win.drawShape = "line"
+                ToolTip.visible: hovered; ToolTip.text: qsTr("Line") }
+            OptionButton { iconPath: Icons.arrow; label: bar.wide ? qsTr("Arrow") : ""; active: win.drawShape === "arrow"; onClicked: win.drawShape = "arrow"
+                ToolTip.visible: hovered; ToolTip.text: qsTr("Arrow") }
+            Divider {}
             ColorSwatches {
                 colors: ["#1F4FD8", "#000000", "#E5484D", "#2F9E44", "#F5A524"]
                 current: win.inkColor
@@ -120,6 +132,10 @@ Flickable {
                 enabled: backend.loaded; onClicked: win.primaryAction() }
             OptionButton { iconPath: Icons.place; label: qsTr("Place signature"); key: "S"; visible: !win.dynamicXfa
                 active: win.tool === "sign"; onClicked: win.tool = win.tool === "sign" ? "select" : "sign" }
+            OptionButton { iconPath: Icons.unsign; label: qsTr("Clear all"); enabled: backend.hasSignedSignatures && !backend.busy
+                onClicked: clearSignaturesDialog.open()
+                ToolTip.visible: hovered; ToolTip.delay: 500
+                ToolTip.text: qsTr("Clear every digital signature (right-click one to clear just it)") }
             Divider { visible: !win.dynamicXfa }
             // With the card (a digital signature) or a plain picture of it.
             OptionButton { iconPath: Icons.card; label: qsTr("Card"); visible: !win.dynamicXfa
@@ -182,7 +198,48 @@ Flickable {
                 onClicked: { const p = win.currentPage; backend.movePage(p, p + 1); view.showPage(p + 1) } }
             Divider {}
             OptionButton { iconPath: Icons.insert; label: qsTr("Insert PDF…"); key: "Ctrl+I"; enabled: bar.hasPages; onClicked: backend.chooseInsert(win.currentPage) }
+            OptionButton { iconPath: Icons.blankPage; label: qsTr("Blank page"); key: "Ctrl+B"; enabled: bar.hasPages; onClicked: backend.insertBlankPage(win.currentPage) }
+            OptionButton { iconPath: Icons.duplicate; label: qsTr("Duplicate"); enabled: bar.hasPages; onClicked: backend.duplicatePage(win.currentPage) }
             OptionButton { iconPath: Icons.trash; label: qsTr("Delete page"); key: "Ctrl+Del"; enabled: bar.hasPages && backend.pageCount > 1; onClicked: backend.deletePage(win.currentPage) }
+            Divider {}
+            OptionButton { iconPath: Icons.extract; label: qsTr("Extract…"); enabled: bar.hasPages; onClicked: pagesDialog.openFor("extract") }
+            OptionButton { iconPath: Icons.split; label: qsTr("Split…"); enabled: bar.hasPages && backend.pageCount > 1; onClicked: pagesDialog.openFor("split") }
+        }
+
+        // Edit ------------------------------------------------------------
+        RowLayout {
+            visible: win.section === "edit"
+            spacing: 4
+            OptionButton { iconPath: Icons.watermark; label: qsTr("Watermark…"); enabled: bar.hasPages; onClicked: watermarkDialog.open() }
+            OptionButton { iconPath: Icons.header; label: qsTr("Header & footer…"); enabled: bar.hasPages; onClicked: headerFooterDialog.openFor(false) }
+            OptionButton { iconPath: Icons.bates; label: qsTr("Bates…"); enabled: bar.hasPages; onClicked: headerFooterDialog.openFor(true) }
+            Divider {}
+            OptionButton { iconPath: Icons.ocr; label: qsTr("Recognize text"); enabled: bar.hasPages && backend.tools.ocr
+                onClicked: backend.recognizeText(ocrLanguage.currentText || "eng")
+                ToolTip.visible: hovered && !backend.tools.ocr
+                ToolTip.text: qsTr("Needs Tesseract: install tesseract and tesseract-data-eng") }
+            ComboBox {
+                id: ocrLanguage
+                visible: backend.tools.ocr && backend.tools.ocrLanguages.length > 1
+                Layout.preferredWidth: 96
+                Layout.preferredHeight: 36
+                model: backend.tools.ocrLanguages
+                currentIndex: Math.max(0, model.indexOf("eng"))
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: qsTr("The document's language")
+            }
+            Divider {}
+            OptionButton { iconPath: Icons.flatten; label: qsTr("Flatten"); enabled: bar.hasPages; onClicked: backend.flatten()
+                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Make comments and filled-in fields part of the page") }
+            OptionButton { iconPath: Icons.compress; label: qsTr("Reduce size"); enabled: bar.hasPages; onClicked: backend.compress(backend.tools.compressImages)
+                ToolTip.visible: hovered; ToolTip.delay: 500
+                ToolTip.text: backend.tools.compressImages ? qsTr("Repack the file and resample pictures to 150 dpi")
+                                                           : qsTr("Repack the file (install Ghostscript to also shrink pictures)") }
+            Divider {}
+            OptionButton { iconPath: Icons.lock; label: backend.encrypted ? qsTr("Remove password") : qsTr("Protect…"); enabled: bar.hasPages
+                onClicked: backend.encrypted ? backend.unprotect() : protectDialog.open() }
+            OptionButton { iconPath: Icons.info; label: qsTr("Properties…"); enabled: backend.loaded; onClicked: propertiesDialog.open() }
         }
 
         // View ------------------------------------------------------------

@@ -2,12 +2,16 @@
 
 ![A DD Form 2875 signed in block 11 with YuzuPDF](docs/screenshot.png)
 
-View, fill, annotate, and sign PDFs with your CAC or PIV card, on Linux.
+Create, view, fill, annotate, organize, and sign PDFs with your CAC or PIV
+card, on Linux.
 
-YuzuPDF opens any PDF that Poppler can (PDF 1.0 through 2.0, encrypted,
-PDF/A, linearized), fills AcroForm fields, adds highlights, notes, text, and
-ink, deletes, rotates, moves, and inserts pages, and signs with the smart card
-in your reader. Signatures are standard `adbe.pkcs7.detached` signatures, the
+YuzuPDF makes new PDFs (blank, from pictures, or several PDFs combined),
+opens any PDF that Poppler can (PDF 1.0 through 2.0, encrypted, PDF/A,
+linearized), fills AcroForm fields, adds highlights, notes, text, ink, and
+shapes, deletes, rotates, moves, inserts, duplicates, extracts, and splits
+pages, adds watermarks, headers and footers, page numbers, and Bates numbers,
+recognizes the text of scans, protects with passwords, shrinks, flattens, and
+prints, and signs with the smart card in your reader. Signatures are standard `adbe.pkcs7.detached` signatures, the
 kind Acrobat makes with a CAC, and they verify in Acrobat, Okular, and
 `pdfsig`. The original file is never modified: every change goes to a working
 copy, and saving writes it where you choose.
@@ -79,14 +83,83 @@ Signing a document that's already signed adds the new signature after the
 old ones, so they stay valid, and the same goes for filling or annotating it
 afterwards. Readers then report those changes as made after signing.
 
+### Clearing signatures
+
+Right-click a signature, on the page or in the Signatures panel (`G`), and
+pick **Clear signature**, as in Acrobat: the signature and its look are taken
+out and the field is left empty to sign again. **Remove signature field**
+takes the field away too. **Clear all** (under **Sign**, and in the
+Signatures panel) clears every one at once.
+
+Clearing is appended to the file, like signing, so signatures made before
+the one cleared stay valid; ones made after it report a change after
+signing. Like every edit, it's only in the window until you save, and Back
+(`Ctrl+Z`) puts it back. Plain signatures are pictures, not digital
+signatures: select one and press `Del`.
+
+## Creating PDFs
+
+**New** (`Ctrl+N`, in the yuzu menu, or on the start screen) makes:
+
+- **Blank pages** in Letter, Legal, Tabloid, Executive, A3, A4, or A5,
+  portrait or landscape (Letter or A4 by default, by your locale);
+- **From pictures**: PNG, JPEG, TIFF, WebP, or BMP, one to a page, fit on the
+  paper (turned to suit each picture) or at the picture's own size;
+- **Combine PDFs**: the files one after another, in the order you pick them.
+  The first file's form fields, outline, and properties come along.
+
+A new PDF opens untitled; **Save** asks where it goes.
+
+## Pages and the Edit tools
+
+Under **Pages** (`P`), besides rotating, moving, inserting, and deleting:
+**Blank page** (`Ctrl+B`) after this one, the size of this one;
+**Duplicate**; **Extract…** pages (`1-3, 5, 8-z`) to a new PDF; and
+**Split…** into a PDF every so many pages, in a folder you choose. The page
+thumbnails' right-click menu has these too.
+
+Under **Edit** (`E`):
+
+- **Watermark…**: text across the page, any color and opacity, diagonal,
+  level, or up the side, over or behind the page's content.
+- **Header & footer…**: text in six places around the margins, with
+  `{page}`, `{pages}`, `{date}`, `{file}`, and `{bates}` filled in per page.
+  Page numbers are `Page {page} of {pages}`.
+- **Bates…**: Bates numbers (prefix, start, digits) in the corner, for legal
+  productions.
+- **Recognize text**: reads scanned pages with Tesseract and puts an
+  invisible text layer under them, so they can be searched, selected, and
+  copied. Pages that already have text are left alone. Needs `tesseract` and
+  a language (`tesseract-data-eng` on Arch).
+- **Flatten**: comments, shapes, and filled-in fields become part of the
+  page and can no longer be changed.
+- **Reduce size**: repacks the file; with Ghostscript installed, also
+  resamples pictures to 150 dpi (not on forms or protected files, which it
+  would harm). You're told the before and after sizes.
+- **Protect…**: a password to open (AES-256), and whether printing,
+  copying, comments and forms, and changes are allowed, with an optional
+  password to lift those restrictions. On a protected PDF it's **Remove
+  password**.
+- **Properties…**: title, author, subject, and keywords, and what the file
+  is.
+
+Marks like watermarks, headers, and Bates numbers are drawn into the pages
+(as Acrobat's are), not added as comments. They, flattening, recognizing
+text, reducing the size, and protecting rewrite the whole file, so on a
+signed document they're refused: do them before signing.
+
+**Draw** (`D`) has a pen, rectangles, ellipses, lines, and arrows. The yuzu
+menu also has **Print…** (`Ctrl+P`, through CUPS), **Export text…**, and
+**Export pages as pictures…** (PNG, 150 dpi).
+
 ## The window
 
 The actions run down the left side (the chevron at the top shows their
 names). Picking one shows its options along the top: highlight, underline,
 or strikeout and their colors; note, ink, and text colors, ink width, and
-text size; signing; page operations; find and zoom. The yuzu at the top left
-is the menu: Back and Forward (undo and redo), Open, Save, Save As, Update,
-and Exit.
+text size; signing; page operations; the Edit tools; find and zoom. The yuzu
+at the top left is the menu: Back and Forward (undo and redo), New, Open,
+Combine, Save, Save As, Print, Export, Protect, Properties, Update, and Exit.
 
 ## Shortcuts
 
@@ -102,11 +175,14 @@ and Exit.
 | `H` | Highlight: click a word or drag over text (or underline, strikeout) |
 | `N` | Sticky note |
 | `T` | Text box |
-| `D` | Draw |
+| `D` | Draw: pen, rectangle, ellipse, line, arrow |
+| `E` | Edit: watermark, header & footer, Bates, recognize text, flatten, reduce size, protect, properties |
 | `P` | Pages: thumbnails (right-click one for page operations), rotate, move, insert, delete |
 | `F` / `Ctrl+F` / `/` | View: find text (`Enter`, `Shift+Enter` for next and previous) and zoom |
 | `Del` | Delete the selected annotation |
+| `Ctrl+N` | New PDF: blank, from pictures, or combined |
 | `Ctrl+O` | Open a PDF (or drop one on the window) |
+| `Ctrl+P` | Print |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save as |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Back / Forward (undo and redo every edit, page change, and signature) |
 | `J` `K` / `PgDn` `PgUp` / `Home` `End` | Scroll / next and previous page / first and last page |
@@ -114,6 +190,7 @@ and Exit.
 | `R` / `Shift+R` | Rotate the page right / left |
 | `Alt+Up` / `Alt+Down` | Move the page up / down |
 | `Ctrl+I` | Insert a PDF after this page |
+| `Ctrl+B` | Insert a blank page after this page |
 | `Ctrl+Del` | Delete this page |
 | `U` | Updates |
 | `?` | Show every shortcut |
@@ -134,6 +211,22 @@ yuzupdf sign in.pdf out.pdf --pin-stdin --field RequesterSignature --reason "I a
 yuzupdf sign in.pdf out.pdf --pin-stdin --page 2 --rect 300,640,216,72 --look drawn   # your saved look
 yuzupdf sign dd2875.pdf out.pdf --pin-stdin --field userSig   # a dynamic XFA form's field (see yuzupdf info)
 yuzupdf skill install                    # teach coding agents these commands
+
+yuzupdf new blank.pdf --paper a4 --landscape --pages 3
+yuzupdf images scan.pdf page1.jpg page2.jpg --paper letter   # or --paper fit
+yuzupdf combine all.pdf a.pdf b.pdf c.pdf
+yuzupdf extract in.pdf out.pdf --pages 1-3,5
+yuzupdf split in.pdf parts/ --every 2
+yuzupdf watermark in.pdf out.pdf --text DRAFT --opacity 0.2
+yuzupdf stamp in.pdf out.pdf --bottom-center "Page {page} of {pages}" --bottom-right "{bates}" --bates-prefix ABC
+printf 'open-pw\nadmin-pw\n' | yuzupdf protect in.pdf out.pdf --passwords-stdin --no-print
+yuzupdf unprotect in.pdf out.pdf --password-stdin
+yuzupdf compress in.pdf out.pdf --images
+yuzupdf flatten in.pdf out.pdf
+yuzupdf ocr scan.pdf searchable.pdf --lang eng
+yuzupdf props in.pdf out.pdf --title "Leave request" --author "Doe, Jane"
+yuzupdf text in.pdf --pages 2
+yuzupdf unsign signed.pdf out.pdf --field RequesterSignature   # all signatures without --field
 ```
 
 The PIN is only ever read from stdin. `--password-stdin` opens encrypted PDFs.
@@ -175,11 +268,14 @@ also told without opening it, when installed with `bin/install`:
 YuzuPDF needs Qt 6 (Base, Declarative, SVG, and Wayland), Poppler's Qt 6
 bindings, NSS and its tools (`certutil`, `modutil`), qpdf, OpenSC, pcsc-lite,
 the CCID driver, and xdg-desktop-portal; to build, a C++ compiler, make,
-curl, and Python. On common distributions:
+curl, and Python. Optional: Tesseract and a language for it (recognizing
+text), Ghostscript (shrinking pictures), and CUPS (printing). On common
+distributions:
 
 ```sh
 # Arch and derivatives
 sudo pacman -S --needed qt6-base qt6-declarative qt6-svg qt6-wayland poppler-qt6 nss qpdf opensc pcsclite ccid xdg-desktop-portal gcc make curl python
+sudo pacman -S --needed tesseract tesseract-data-eng ghostscript cups   # optional
 ```
 
 ```sh

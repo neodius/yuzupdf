@@ -4,6 +4,7 @@
 #include <QDBusContext>
 #include <QHash>
 #include <QList>
+#include <QSet>
 #include <QVariantMap>
 
 #include "filepicker.h"
@@ -19,6 +20,10 @@ public:
     void openPdf(const QString &tag, const QString &title) override;
     void savePdf(const QString &tag, const QString &title, const QString &suggestedPath) override;
     void openImage(const QString &tag, const QString &title) override;
+    void openFiles(const QString &tag, const QString &title, const QString &kind) override;
+    void chooseFolder(const QString &tag, const QString &title) override;
+    void saveFile(const QString &tag, const QString &title, const QString &suggestedPath, const QString &filterName,
+                  const QStringList &patterns) override;
 
     struct Rule {
         uint type = 0; // 0 glob, 1 MIME type
@@ -36,6 +41,7 @@ private:
     void request(const QString &method, const QString &tag, const QString &title, QVariantMap options);
 
     QHash<QString, QString> m_tags; // request object path -> tag
+    QSet<QString> m_many;           // tags that answer with pickedMany
     int m_counter = 0;
 };
 

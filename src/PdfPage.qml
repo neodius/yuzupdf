@@ -166,18 +166,26 @@ Item {
             property point start
             property bool dragging: false
             property var stroke: []
+            property point shapeEnd
+            readonly property bool shaping: win.tool === "draw" && win.drawShape !== "pen"
 
             onPressed: function (mouse) {
                 start = Qt.point(mouse.x, mouse.y)
                 dragging = true
-                if (win.tool === "draw") {
+                if (shaping) {
+                    shapeEnd = start
+                    ink.update()
+                } else if (win.tool === "draw") {
                     stroke = [Qt.point(mouse.x, mouse.y)]
                     ink.update()
                 }
             }
             onPositionChanged: function (mouse) {
                 if (!dragging) return
-                if (win.tool === "draw") {
+                if (shaping) {
+                    shapeEnd = Qt.point(Math.max(0, Math.min(root.pageWidth, mouse.x)), Math.max(0, Math.min(root.pageHeight, mouse.y)))
+                    ink.update()
+                } else if (win.tool === "draw") {
                     stroke.push(Qt.point(mouse.x, mouse.y))
                     ink.update()
                 } else {
@@ -209,6 +217,15 @@ Item {
                     const normalized = root.normRect(box)
                     const color = win.textColor, size = win.textSize
                     textDialog.ask(qsTr("Add text"), "", true, function (text) { backend.addFreeText(page, normalized, text, color, size) })
+                } else if (shaping) {
+                    const end = shapeEnd
+                    shapeEnd = start
+                    ink.update()
+                    if (Math.hypot(end.x - start.x, end.y - start.y) > 6)
+                        Qt.callLater(backend.addShape, page, win.drawShape, root.norm(start.x, start.y), root.norm(end.x, end.y),
+                                     win.inkColor, win.inkWidth)
+                    else
+                        win.toast(qsTr("Drag to draw the shape."), false)
                 } else if (win.tool === "draw") {
                     const points = stroke.map(p => root.norm(p.x, p.y))
                     stroke = []
@@ -259,6 +276,31 @@ Item {
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
+                if (toolArea.shaping) {
+                    const a = toolArea.start, b = toolArea.shapeEnd
+                    if (!toolArea.dragging || (a.x === b.x && a.y === b.y)) return
+                    ctx.strokeStyle = win.inkColor
+                    ctx.lineWidth = Math.max(1, win.inkWidth * root.scale)
+                    ctx.lineCap = "round"
+                    ctx.beginPath()
+                    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y)
+                    if (win.drawShape === "rectangle") {
+                        ctx.rect(x, y, w, h)
+                    } else if (win.drawShape === "ellipse") {
+                        ctx.ellipse(x, y, w, h)
+                    } else {
+                        ctx.moveTo(a.x, a.y)
+                        ctx.lineTo(b.x, b.y)
+                        if (win.drawShape === "arrow") {
+                            const angle = Math.atan2(b.y - a.y, b.x - a.x), len = Math.max(8, 10 * root.scale)
+                            ctx.moveTo(b.x - len * Math.cos(angle - 0.5), b.y - len * Math.sin(angle - 0.5))
+                            ctx.lineTo(b.x, b.y)
+                            ctx.lineTo(b.x - len * Math.cos(angle + 0.5), b.y - len * Math.sin(angle + 0.5))
+                        }
+                    }
+                    ctx.stroke()
+                    return
+                }
                 const s = toolArea.stroke
                 if (s.length < 2) return
                 ctx.strokeStyle = win.inkColor

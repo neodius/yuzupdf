@@ -81,6 +81,9 @@ Rectangle {
         MenuItem { text: qsTr("Move up (Alt+Up)"); enabled: pageMenu.page > 0; onTriggered: backend.movePage(pageMenu.page, pageMenu.page - 1) }
         MenuItem { text: qsTr("Move down (Alt+Down)"); enabled: pageMenu.page < backend.pageCount - 1; onTriggered: backend.movePage(pageMenu.page, pageMenu.page + 1) }
         MenuItem { text: qsTr("Insert PDF after… (Ctrl+I)"); onTriggered: backend.chooseInsert(pageMenu.page) }
+        MenuItem { text: qsTr("Insert blank page after (Ctrl+B)"); onTriggered: backend.insertBlankPage(pageMenu.page) }
+        MenuItem { text: qsTr("Duplicate"); onTriggered: backend.duplicatePage(pageMenu.page) }
+        MenuItem { text: qsTr("Extract…"); onTriggered: { view.showPage(pageMenu.page); pagesDialog.openFor("extract") } }
         MenuSeparator {}
         MenuItem { text: qsTr("Delete page (Ctrl+Del)"); enabled: backend.pageCount > 1; onTriggered: backend.deletePage(pageMenu.page) }
     }

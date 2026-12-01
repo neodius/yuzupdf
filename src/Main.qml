@@ -36,6 +36,7 @@ ApplicationWindow {
     property alias inkWidth: toolSettings.inkWidth
     property alias textColor: toolSettings.textColor
     property alias textSize: toolSettings.textSize
+    property alias drawShape: toolSettings.drawShape
     Settings {
         id: toolSettings
         category: "tools"
@@ -47,6 +48,7 @@ ApplicationWindow {
         property real inkWidth: 2
         property string textColor: "#000000"
         property real textSize: 12
+        property string drawShape: "pen" // pen, rectangle, ellipse, line, arrow
         property alias railExpanded: rail.expanded
     }
 
@@ -104,7 +106,7 @@ ApplicationWindow {
     // Picking an action on the rail shows its options; the annotation
     // actions also arm their tool, the others leave the pointer selecting.
     function setSection(name) {
-        if (dynamicXfa && ["highlight", "note", "draw", "text", "pages"].indexOf(name) >= 0) {
+        if (dynamicXfa && ["highlight", "note", "draw", "text", "pages", "edit"].indexOf(name) >= 0) {
             toast(qsTr("Annotations and page changes aren't available on dynamic XFA forms; Acrobat redraws their pages from the form."), false)
             return
         }
@@ -127,7 +129,9 @@ ApplicationWindow {
     property int xfaPage: 0              // the dynamic XFA page last clicked         // what to do once a save asked for by the discard dialog lands
 
     readonly property bool modalOpen: signDialog.visible || lookSetup.visible || passwordDialog.visible || textDialog.visible || updateDialog.visible
-                                      || discardDialog.visible || helpVisible
+                                      || discardDialog.visible || helpVisible || newDialog.visible || watermarkDialog.visible
+                                      || headerFooterDialog.visible || protectDialog.visible || propertiesDialog.visible
+                                      || printDialog.visible || pagesDialog.visible || clearSignaturesDialog.visible
     // Single-key shortcuts stand down while the user is typing.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem !== undefined
                                    && (("cursorPosition" in activeFocusItem)
@@ -280,6 +284,9 @@ ApplicationWindow {
     Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.requestQuit() }
     Shortcut { sequences: [StandardKey.Quit]; context: Qt.ApplicationShortcut; onActivated: win.requestQuit() }
     Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; enabled: win.keysFree && !backend.busy; onActivated: win.primaryAction() }
+    Shortcut { sequences: [StandardKey.New]; context: Qt.ApplicationShortcut; enabled: !win.modalOpen && !backend.busy; onActivated: newDialog.open() }
+    Shortcut { sequences: [StandardKey.Print]; context: Qt.ApplicationShortcut; enabled: !win.modalOpen && backend.loaded && !backend.busy; onActivated: printDialog.open() }
+    Shortcut { sequence: "E"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: win.setSection(win.section === "edit" ? "select" : "edit") }
     Shortcut { sequences: [StandardKey.Open]; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: win.guarded(backend.chooseFile) }
     Shortcut { sequences: [StandardKey.Save]; context: Qt.ApplicationShortcut; enabled: !win.modalOpen && backend.loaded; onActivated: backend.save() }
     Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen && backend.loaded; onActivated: backend.saveAs() }
@@ -321,6 +328,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Del"; context: Qt.ApplicationShortcut; enabled: win.docKeys && backend.pageCount > 1; onActivated: backend.deletePage(win.currentPage) }
     Shortcut { sequence: "Alt+Up"; context: Qt.ApplicationShortcut; enabled: win.docKeys && win.currentPage > 0; onActivated: { const p = win.currentPage; backend.movePage(p, p - 1); view.showPage(p - 1) } }
     Shortcut { sequence: "Alt+Down"; context: Qt.ApplicationShortcut; enabled: win.docKeys && win.currentPage < backend.pageCount - 1; onActivated: { const p = win.currentPage; backend.movePage(p, p + 1); view.showPage(p + 1) } }
+    Shortcut { sequence: "Ctrl+B"; context: Qt.ApplicationShortcut; enabled: win.docKeys && !win.dynamicXfa; onActivated: backend.insertBlankPage(win.currentPage) }
     Shortcut { sequence: "Ctrl+I"; context: Qt.ApplicationShortcut; enabled: win.docKeys; onActivated: backend.chooseInsert(win.currentPage) }
     Shortcut { sequences: ["Del", "Backspace"]; context: Qt.ApplicationShortcut; enabled: win.docKeys && win.selected !== null; onActivated: { backend.removeAnnotation(win.selected.page, win.selected.index); win.selected = null } }
     Shortcut { sequences: ["Return", "Enter"]; context: Qt.ApplicationShortcut; enabled: win.docKeys && win.tool === "sign"; onActivated: view.placeStampInMiddle() }
@@ -452,6 +460,71 @@ ApplicationWindow {
     }
 
     TextEntryDialog { id: textDialog }
+
+    // Right-click on a signature (on the page or in the Signatures panel),
+    // as in Acrobat: clear it, or remove its field.
+    AppMenu {
+        id: signatureMenu
+        property var target: null
+        function openFor(field) { target = field; popup() }
+        YuzuMenuItem { text: qsTr("Go to signature"); enabled: signatureMenu.target !== null
+            onTriggered: view.showRect(signatureMenu.target.page, signatureMenu.target.rect) }
+        YuzuMenuItem { text: qsTr("Sign this field…"); visible: signatureMenu.target !== null && !signatureMenu.target.signed
+            height: visible ? implicitHeight : 0
+            onTriggered: win.signAt({ field: signatureMenu.target.name, page: signatureMenu.target.page }) }
+        YuzuMenuItem { text: qsTr("Validate signature"); visible: signatureMenu.target !== null && signatureMenu.target.signed === true
+            height: visible ? implicitHeight : 0
+            onTriggered: { backend.verifySignatures(); win.signaturesVisible = true } }
+        MenuSeparator {}
+        YuzuMenuItem { text: qsTr("Clear signature"); enabled: signatureMenu.target !== null && signatureMenu.target.signed === true
+            onTriggered: win.clearSignature(signatureMenu.target, false) }
+        YuzuMenuItem { text: qsTr("Remove signature field"); enabled: signatureMenu.target !== null && !win.dynamicXfa
+            onTriggered: win.clearSignature(signatureMenu.target, true) }
+    }
+
+    // Signatures after this one would read "changed after signing"; say so.
+    function clearSignature(target, removeField) {
+        const later = backend.signatures.filter(s => s.signed && s.name !== target.name && target.signed
+                                                       && s.timestamp > (target.timestamp || 0))
+        backend.clearSignature(target.name, removeField)
+        if (later.length > 0)
+            toast(qsTr("The %n later signature(s) now show a change after signing. Ctrl+Z puts this one back.", "", later.length), false)
+    }
+
+    AppDialog {
+        id: clearSignaturesDialog
+        title: qsTr("Clear all signatures")
+        width: Math.min(440, win.width - 32)
+        onOpened: removeBoxes.checked = false
+        ColumnLayout {
+            width: clearSignaturesDialog.availableWidth
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Every digital signature in %1 is taken out, leaving its field empty to sign again. Nothing changes on disk until you save, and Ctrl+Z puts them back.").arg(backend.fileName)
+            }
+            CheckBox { id: removeBoxes; visible: !win.dynamicXfa; text: qsTr("Remove the signature fields too") }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: "#9a9aa2"
+                font.pixelSize: 12
+                text: qsTr("Plain signatures (pictures) aren't digital signatures; select one and press Del to remove it.")
+            }
+        }
+        footer: DialogButtonBox {
+            Button { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button { text: qsTr("Clear all"); highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+        }
+        onAccepted: backend.clearAllSignatures(removeBoxes.checked)
+    }
+    NewDocumentDialog { id: newDialog }
+    WatermarkDialog { id: watermarkDialog }
+    HeaderFooterDialog { id: headerFooterDialog }
+    ProtectDialog { id: protectDialog }
+    PropertiesDialog { id: propertiesDialog }
+    PrintDialog { id: printDialog }
+    PagesDialog { id: pagesDialog }
 
     AppDialog {
         id: passwordDialog

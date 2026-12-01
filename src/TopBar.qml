@@ -60,9 +60,18 @@ Rectangle {
             YuzuMenuItem { text: qsTr("Back"); shortcut: "Ctrl+Z"; enabled: backend.canUndo; onTriggered: backend.undo() }
             YuzuMenuItem { text: qsTr("Forward"); shortcut: "Ctrl+Shift+Z"; enabled: backend.canRedo; onTriggered: backend.redo() }
             MenuSeparator {}
+            YuzuMenuItem { text: qsTr("New…"); shortcut: "Ctrl+N"; onTriggered: newDialog.open() }
             YuzuMenuItem { text: qsTr("Open…"); shortcut: "Ctrl+O"; onTriggered: win.guarded(backend.chooseFile) }
+            YuzuMenuItem { text: qsTr("Combine PDFs…"); onTriggered: win.guarded(backend.chooseCombine) }
             YuzuMenuItem { text: qsTr("Save"); shortcut: "Ctrl+S"; enabled: backend.loaded; onTriggered: backend.save() }
             YuzuMenuItem { text: qsTr("Save As…"); shortcut: "Ctrl+Shift+S"; enabled: backend.loaded; onTriggered: backend.saveAs() }
+            YuzuMenuItem { text: qsTr("Print…"); shortcut: "Ctrl+P"; enabled: backend.loaded; onTriggered: printDialog.open() }
+            MenuSeparator {}
+            YuzuMenuItem { text: qsTr("Export text…"); enabled: backend.loaded && !win.dynamicXfa; onTriggered: backend.chooseExportText() }
+            YuzuMenuItem { text: qsTr("Export pages as pictures…"); enabled: backend.loaded && !win.dynamicXfa; onTriggered: backend.chooseExportImages(150) }
+            YuzuMenuItem { text: backend.encrypted ? qsTr("Remove password") : qsTr("Protect with password…"); enabled: backend.loaded && !win.dynamicXfa
+                onTriggered: backend.encrypted ? backend.unprotect() : protectDialog.open() }
+            YuzuMenuItem { text: qsTr("Properties…"); enabled: backend.loaded; onTriggered: propertiesDialog.open() }
             MenuSeparator {}
             YuzuMenuItem {
                 text: updater.updateAvailable ? qsTr("Update… (available)") : qsTr("Update…")

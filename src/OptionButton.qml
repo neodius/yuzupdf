@@ -24,6 +24,7 @@ ToolButton {
             color: !option.enabled ? "#55555c" : option.active ? theme.accent : "#d8d8de"
         }
         Label {
+            visible: text.length > 0
             text: option.label
             font.pixelSize: 13
             color: !option.enabled ? "#55555c" : option.active ? theme.accent : "#d8d8de"

@@ -78,6 +78,46 @@ void PortalFilePicker::openImage(const QString &tag, const QString &title)
             {{"filters", QVariant::fromValue(filters)}, {"current_filter", QVariant::fromValue(filters.first())}});
 }
 
+void PortalFilePicker::openFiles(const QString &tag, const QString &title, const QString &kind)
+{
+    QList<Filter> filters = pdfFilters();
+    if (kind == "image") {
+        Filter pictures{tr("Pictures"), {}};
+        for (const char *glob : {"*.png", "*.PNG", "*.jpg", "*.jpeg", "*.JPG", "*.JPEG", "*.tif", "*.tiff", "*.webp", "*.bmp"})
+            pictures.rules << Rule{0, glob};
+        for (const char *mime : {"image/png", "image/jpeg", "image/tiff", "image/webp"})
+            pictures.rules << Rule{1, mime};
+        filters = {pictures};
+    }
+    m_many.insert(tag);
+    request("OpenFile", tag, title,
+            {{"multiple", true},
+             {"filters", QVariant::fromValue(filters)},
+             {"current_filter", QVariant::fromValue(filters.first())}});
+}
+
+void PortalFilePicker::chooseFolder(const QString &tag, const QString &title)
+{
+    request("OpenFile", tag, title, {{"directory", true}});
+}
+
+void PortalFilePicker::saveFile(const QString &tag, const QString &title, const QString &suggestedPath,
+                                const QString &filterName, const QStringList &patterns)
+{
+    const QFileInfo suggested(suggestedPath);
+    QByteArray folder = suggested.absolutePath().toUtf8();
+    folder.append('\0');
+    Filter filter{filterName, {}};
+    for (const QString &pattern : patterns)
+        filter.rules << Rule{0, pattern};
+    const QList<Filter> filters{filter};
+    request("SaveFile", tag, title,
+            {{"current_name", suggested.fileName()},
+             {"current_folder", folder},
+             {"filters", QVariant::fromValue(filters)},
+             {"current_filter", QVariant::fromValue(filter)}});
+}
+
 void PortalFilePicker::savePdf(const QString &tag, const QString &title, const QString &suggestedPath)
 {
     const QFileInfo suggested(suggestedPath);
@@ -145,6 +185,7 @@ void PortalFilePicker::onResponse(uint response, const QVariantMap &results)
     QDBusConnection::sessionBus().disconnect(service, path, "org.freedesktop.portal.Request", "Response", this,
                                              SLOT(onResponse(uint, QVariantMap)));
 
+    const bool many = m_many.remove(tag);
     if (response == 1) {
         emit cancelled(tag);
         return;
@@ -152,6 +193,13 @@ void PortalFilePicker::onResponse(uint response, const QVariantMap &results)
     const QStringList uris = results.value("uris").toStringList();
     if (response != 0 || uris.isEmpty()) {
         emit failed(tag, tr("The file dialog closed with an error."));
+        return;
+    }
+    if (many) {
+        QStringList paths;
+        for (const QString &uri : uris)
+            paths << QUrl(uri).toLocalFile();
+        emit pickedMany(tag, paths);
         return;
     }
     emit picked(tag, QUrl(uris.first()).toLocalFile());

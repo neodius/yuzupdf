@@ -68,6 +68,10 @@ public:
     bool save(const QString &path, bool incremental, QString *error);
 
     static QString version();
+    // Writes `in` to `out` with an appearance stream on every annotation
+    // that lacks one (Poppler doesn't store the ones it draws), so that
+    // flattening has something to put on the page.
+    static bool generateAppearances(const QString &in, const QString &out, const QByteArray &password, QString *error);
 
 signals:
     void invalidated(int page);

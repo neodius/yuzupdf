@@ -20,20 +20,21 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             color: "#9a9aa2"
-            text: qsTr("View, fill, annotate, and sign PDFs with your CAC or PIV card.")
+            text: qsTr("Create, view, fill, annotate, organize, and sign PDFs with your CAC or PIV card.")
         }
-        Button {
+        RowLayout {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 8
-            highlighted: true
-            text: qsTr("Open PDF…")
-            onClicked: backend.chooseFile()
+            spacing: 8
+            Button { highlighted: true; text: qsTr("Open PDF…"); onClicked: backend.chooseFile() }
+            Button { text: qsTr("New PDF…"); onClicked: newDialog.open() }
+            Button { text: qsTr("Combine…"); onClicked: backend.chooseCombine() }
         }
         Label {
             Layout.alignment: Qt.AlignHCenter
             color: "#6a6a72"
             font.pixelSize: 12
-            text: qsTr("Ctrl+O or Space, or drop a PDF here. Press ? for shortcuts.")
+            text: qsTr("Ctrl+O or Space, Ctrl+N for a new one, or drop a PDF here. Press ? for shortcuts.")
         }
         Button {
             Layout.alignment: Qt.AlignHCenter

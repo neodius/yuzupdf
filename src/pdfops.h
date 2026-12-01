@@ -70,6 +70,10 @@ Result addInk(Poppler::Document *doc, int page, const QList<QVector<QPointF>> &p
 // draws `image` across `rect` (normalized).
 Result addImageStamp(Poppler::Document *doc, int page, const QRectF &rect, const QImage &image,
                      const QString &contents = QString());
+// kind: rectangle, ellipse, line, arrow. from and to are the drag's
+// corners (or ends, for a line), normalized.
+Result addShape(Poppler::Document *doc, int page, const QString &kind, const QPointF &from, const QPointF &to,
+                const QString &color, double width = 2);
 Result removeAnnotation(Poppler::Document *doc, int page, int index);
 
 // Signatures, validated offline (no OCSP or AIA fetching), so checking a file
@@ -84,5 +88,11 @@ QJsonObject info(Poppler::Document *doc, const QString &path);
 QJsonArray search(Poppler::Document *doc, const QString &text);
 
 QString qpdfPath();
+
+// Runs qpdf with args; the password, when there is one, goes in on stdin.
+Result runQpdf(QStringList args, const QByteArray &password);
+
+// The number of pages, or -1 when the file can't be read.
+int pageCount(const QString &path, const QByteArray &password);
 
 } // namespace PdfOps

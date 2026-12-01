@@ -11,6 +11,7 @@ HEADERS += \
     src/filepicker.h \
     src/pagerenderer.h \
     src/pdfops.h \
+    src/pdftools.h \
     src/portalfilepicker.h \
     src/signer.h \
     src/theme.h \
@@ -29,6 +30,7 @@ SOURCES += \
     src/cli.cpp \
     src/pagerenderer.cpp \
     src/pdfops.cpp \
+    src/pdftools.cpp \
     src/portalfilepicker.cpp \
     src/signer.cpp \
     src/theme.cpp \

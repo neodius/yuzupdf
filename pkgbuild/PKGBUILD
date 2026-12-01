@@ -1,11 +1,15 @@
 pkgname=yuzupdf
 pkgver=0.4.0
 pkgrel=1
-pkgdesc='View, fill, annotate, and CAC/PIV-sign PDFs'
+pkgdesc='Create, edit, fill, annotate, and CAC/PIV-sign PDFs'
 arch=('x86_64' 'aarch64')
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'poppler-qt6' 'nss' 'qpdf'
          'opensc' 'pcsclite' 'ccid' 'xdg-desktop-portal')
+optdepends=('tesseract: recognize the text of scanned pages'
+            'tesseract-data-eng: English for recognizing text (or another tesseract-data-* language)'
+            'ghostscript: shrink pictures when reducing file size'
+            'cups: printing')
 makedepends=('gcc' 'make' 'curl' 'python')
 # The app was called cacsign before it was YuzuPDF.
 conflicts=('cacsign')

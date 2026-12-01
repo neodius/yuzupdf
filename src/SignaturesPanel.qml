@@ -39,6 +39,13 @@ Rectangle {
             font.weight: Font.DemiBold
         }
 
+        Button {
+            visible: backend.hasSignedSignatures
+            flat: true
+            text: qsTr("Clear all signatures…")
+            onClicked: clearSignaturesDialog.open()
+        }
+
         Label {
             visible: backend.signatures.length === 0
             text: qsTr("No signatures yet. Press Space to sign.")
@@ -64,7 +71,12 @@ Rectangle {
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: {
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: function (mouse) {
+                        if (mouse.button === Qt.RightButton) {
+                            signatureMenu.openFor(modelData)
+                            return
+                        }
                         view.showRect(modelData.page, modelData.rect)
                         if (!modelData.signed) signDialog.openFor({ field: modelData.name, page: modelData.page })
                     }

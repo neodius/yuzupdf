@@ -10,6 +10,7 @@
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QVariantList>
+#include <functional>
 #include <memory>
 
 #include "pdfops.h"
@@ -55,6 +56,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool cardChecking READ cardChecking NOTIFY cardChanged)
     Q_PROPERTY(QString signerName READ signerName NOTIFY cardChanged)
     Q_PROPERTY(SignatureLooks *looks READ looks CONSTANT)
+    Q_PROPERTY(bool untitled READ untitled NOTIFY documentChanged)
+    Q_PROPERTY(QVariantMap tools READ tools CONSTANT)
 
 public:
     explicit Backend(FilePicker *picker, PageRenderer *renderer, QObject *parent = nullptr);
@@ -89,6 +92,10 @@ public:
     QString signerName() const;
     SignatureLooks *looks() { return &m_looks; }
     QString currentVersionPath() const { return m_versions.value(m_index); }
+    bool untitled() const { return m_untitled; }
+    // What this machine can do beyond the basics: ocr (Tesseract) with its
+    // languages, compressImages (Ghostscript), print (CUPS), papers.
+    QVariantMap tools() const;
 
     Q_INVOKABLE void open(const QString &pathOrUrl);
     Q_INVOKABLE void chooseFile();
@@ -120,6 +127,47 @@ public:
     Q_INVOKABLE void chooseInsert(int afterPage);
     Q_INVOKABLE void insertFile(const QString &path, int afterPage);
 
+    // New documents, opened untitled; saving asks where.
+    Q_INVOKABLE void newBlank(const QString &paper, bool landscape, int pages);
+    Q_INVOKABLE void chooseImagesForNew(const QString &paper);
+    Q_INVOKABLE void createFromImages(const QStringList &paths, const QString &paper);
+    Q_INVOKABLE void chooseCombine();
+    Q_INVOKABLE void combine(const QStringList &paths);
+
+    Q_INVOKABLE void insertBlankPage(int afterPage);
+    Q_INVOKABLE void duplicatePage(int page);
+    // Pages like "1-3, 5"; asks where the new PDF goes, or the folder.
+    Q_INVOKABLE void chooseExtract(const QString &pages);
+    Q_INVOKABLE void chooseSplit(int every);
+    Q_INVOKABLE QString pageRangeError(const QString &pages) const;
+
+    // kind: rectangle, ellipse, line, arrow; points normalized.
+    Q_INVOKABLE void addShape(int page, const QString &kind, const QPointF &from, const QPointF &to,
+                              const QString &color, double width);
+
+    // params: text, color, opacity (0-1), fontSize (0 to fit), angle,
+    // behind, pages ("" for all).
+    Q_INVOKABLE void addWatermark(const QVariantMap &params);
+    // params: topLeft ... bottomRight, fontSize, color, margin, startNumber,
+    // batesPrefix, batesSuffix, batesStart, batesDigits, pages.
+    Q_INVOKABLE void addHeaderFooter(const QVariantMap &params);
+    Q_INVOKABLE QString previewSlot(const QVariantMap &params, const QString &slot) const;
+    Q_INVOKABLE void flatten();
+    Q_INVOKABLE void recognizeText(const QString &language);
+    Q_INVOKABLE void compress(bool images);
+
+    // params: openPassword, permissionsPassword, print, copy, edit, annotate.
+    Q_INVOKABLE void protect(const QVariantMap &params);
+    Q_INVOKABLE void unprotect();
+    Q_INVOKABLE QVariantMap properties() const;
+    Q_INVOKABLE void setProperties(const QVariantMap &values);
+
+    Q_INVOKABLE void chooseExportText();
+    Q_INVOKABLE void chooseExportImages(int dpi);
+    Q_INVOKABLE QVariantList printers() const;
+    // params: printer, copies, pages, twoSided.
+    Q_INVOKABLE void print(const QVariantMap &params);
+
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
 
@@ -142,6 +190,11 @@ public:
     // Opens the file dialog for a signature picture; signatureImagePicked
     // answers.
     Q_INVOKABLE void chooseSignatureImage();
+    // Clears a signature, leaving its field empty to sign again (or with
+    // removeField, removing the field too); clearAllSignatures clears
+    // every one.
+    Q_INVOKABLE void clearSignature(const QString &field, bool removeField);
+    Q_INVOKABLE void clearAllSignatures(bool removeFields);
 
 
 signals:
@@ -165,7 +218,21 @@ signals:
 private:
     bool apply(const PdfOps::Result &result);
     bool commit();
-    bool pushVersion(const QString &path);
+    bool pushVersion(const QString &path, const QByteArray *password = nullptr);
+    bool adopt(const QString &path, const QByteArray &password);
+    void adoptCreated(const QString &path, const QString &name);
+    // Refuses with an error when the document can't take an operation that
+    // rewrites the whole file: dynamic XFA, or signed (it would break the
+    // signatures).
+    bool refuseRewrite(const QString &what);
+    void writeExtract(const QString &path);
+    void writeSplit(const QString &folder);
+    void writeText(const QString &path);
+    void writeImages(const QString &folder);
+    // A version from a file operation: runs it into the next version file.
+    bool applyFile(const std::function<PdfOps::Result(const QString &in, const QString &out)> &operation);
+    void runInBackground(const QString &busy, const std::function<PdfOps::Result(const QString &out)> &operation,
+                         const std::function<void(const PdfOps::Result &)> &done = {});
     bool reload();
     QString nextVersionPath();
     void setBusy(const QString &text);
@@ -189,6 +256,12 @@ private:
     QString m_originalPath, m_pendingPath, m_savePath;
     QByteArray m_password;
     QStringList m_versions;
+    QList<QByteArray> m_versionPasswords; // each version's password (protecting changes it)
+    bool m_untitled = false;
+    QList<int> m_extractPages;
+    int m_splitEvery = 1;
+    int m_exportDpi = 150;
+    QString m_newPaper;
     int m_index = -1;
     int m_savedIndex = 0;
     int m_versionCounter = 0;

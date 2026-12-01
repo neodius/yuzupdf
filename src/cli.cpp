@@ -17,6 +17,9 @@
 #include <poppler-qt6.h>
 
 #include "pdfops.h"
+#include "pdftools.h"
+#include "signfield.h"
+#include <functional>
 #include "signaturelooks.h"
 #include "signer.h"
 #include "xfa.h"
@@ -29,7 +32,9 @@ namespace Cli {
 
 namespace {
 
-const QStringList commands{"info", "verify", "fill", "certs", "sign", "pages", "skill", "update-check", "help", "--help", "-h", "--version"};
+const QStringList commands{"info", "verify", "fill", "certs", "sign", "pages", "skill", "update-check", "help", "--help", "-h",
+                           "--version", "new", "combine", "images", "extract", "split", "watermark", "stamp", "protect",
+                           "unprotect", "compress", "flatten", "ocr", "props", "text", "unsign"};
 
 struct Args {
     QStringList positional;
@@ -43,7 +48,11 @@ struct Args {
 
 // Options that take a value; everything else starting with -- is a flag.
 const QSet<QString> valued{"--field", "--page", "--rect", "--cert", "--reason", "--location", "--look", "--delete",
-                           "--rotate", "--move", "--insert"};
+                           "--rotate", "--move", "--insert", "--paper", "--pages", "--text", "--color", "--opacity",
+                           "--angle", "--font-size", "--top-left", "--top-center", "--top-right", "--bottom-left",
+                           "--bottom-center", "--bottom-right", "--margin", "--start", "--bates-prefix",
+                           "--bates-suffix", "--bates-start", "--bates-digits", "--every", "--lang", "--title",
+                           "--author", "--subject", "--keywords", "--dpi"};
 
 Args parse(const QStringList &raw)
 {
@@ -124,6 +133,31 @@ QString usage()
         "  yuzupdf certs [--json]              card reader status and signing certificates\n"
         "  yuzupdf sign IN OUT --pin-stdin [--field NAME | --page N --rect X,Y,W,H | --invisible]\n"
         "                     [--cert NICKNAME] [--reason TEXT] [--location TEXT] [--look typed|drawn|image]\n"
+        "\n"
+        "Creating and organizing:\n"
+        "  yuzupdf new OUT [--paper letter|legal|tabloid|executive|a3|a4|a5] [--landscape] [--pages N]\n"
+        "  yuzupdf images OUT PICTURE... [--paper fit|letter|a4|...]   one picture per page\n"
+        "  yuzupdf combine OUT IN1 IN2...      join PDFs in order\n"
+        "  yuzupdf extract IN OUT --pages 1-3,5\n"
+        "  yuzupdf split IN FOLDER [--every N]   FOLDER/IN-1.pdf, IN-2.pdf...\n"
+        "Marking pages (drawn into the page):\n"
+        "  yuzupdf watermark IN OUT --text TEXT [--color #rrggbb] [--opacity 0.25] [--angle 45] [--font-size PT]\n"
+        "                     [--behind] [--pages 1-3]\n"
+        "  yuzupdf stamp IN OUT [--top-left|--top-center|--top-right|--bottom-left|--bottom-center|--bottom-right TEXT]\n"
+        "                     [--font-size 10] [--margin 36] [--start 1] [--bates-prefix P] [--bates-start N]\n"
+        "                     [--bates-digits 6] [--pages 2-z]\n"
+        "                     TEXT takes {page} {pages} {date} {file} {bates}\n"
+        "Document:\n"
+        "  yuzupdf protect IN OUT --passwords-stdin [--no-print] [--no-copy] [--no-edit] [--no-annotate]\n"
+        "                     stdin: the password to open (may be empty), then one to lift restrictions\n"
+        "  yuzupdf unprotect IN OUT --password-stdin\n"
+        "  yuzupdf compress IN OUT [--images]  repack; --images also resamples pictures (Ghostscript)\n"
+        "  yuzupdf flatten IN OUT              comments and form fields become part of the page\n"
+        "  yuzupdf ocr IN OUT [--lang eng]     add searchable text to scanned pages (Tesseract)\n"
+        "  yuzupdf props FILE [OUT --title T --author A --subject S --keywords K]\n"
+        "  yuzupdf text FILE [--pages 1-3]     print the text\n"
+        "  yuzupdf unsign IN OUT [--field NAME]... [--remove-field]   clear signatures (all without --field)\n"
+        "\n"
         "  yuzupdf skill install               install the agent skill for these commands\n"
         "  yuzupdf update-check [--notify]     is this build current? (exit 10 when not; bin/update fixes it)\n"
         "\n"
@@ -301,6 +335,264 @@ int pages(const Args &args)
     if (!result.ok)
         return fail(args, result.error);
     return succeed(args, {{"output", QFileInfo(target).absoluteFilePath()}}, QString("Wrote %1").arg(target));
+}
+
+// Runs a file operation into a temporary file and moves the result to
+// target atomically, so a failure never leaves half a PDF behind.
+int writeVia(const Args &args, const QString &target,
+             const std::function<PdfOps::Result(const QString &temp)> &operation,
+             const std::function<QJsonObject()> &extra = {}, const QString &text = {})
+{
+    QTemporaryDir dir;
+    const QString temp = dir.filePath("out.pdf");
+    auto result = operation(temp);
+    if (result.ok)
+        result = PdfOps::atomicCopy(temp, target);
+    if (!result.ok)
+        return fail(args, result.error);
+    QJsonObject json = extra ? extra() : QJsonObject();
+    json.insert("output", QFileInfo(target).absoluteFilePath());
+    return succeed(args, json, text.isEmpty() ? QString("Wrote %1").arg(target) : text);
+}
+
+QList<int> pagesOption(const Args &args, const QString &file, const QByteArray &password, QString *error)
+{
+    if (!args.options.contains("--pages"))
+        return {};
+    return PdfTools::parsePages(args.option("--pages"), PdfOps::pageCount(file, password), error);
+}
+
+int newDocument(const Args &args)
+{
+    if (args.positional.size() < 2)
+        return fail(args, "usage: yuzupdf new OUT [--paper NAME] [--landscape] [--pages N]");
+    const QString paper = args.options.value("--paper", PdfTools::defaultPaper());
+    const QSizeF size = PdfTools::paperSize(paper, args.has("--landscape"));
+    if (size.isEmpty())
+        return fail(args, QString("%1 isn't a paper size (%2)").arg(paper, PdfTools::paperNames().join(", ")));
+    const int count = args.options.value("--pages", "1").toInt();
+    return writeVia(args, args.positional[1], [&](const QString &temp) { return PdfTools::createBlank(temp, size, count); });
+}
+
+int images(const Args &args)
+{
+    if (args.positional.size() < 3)
+        return fail(args, "usage: yuzupdf images OUT PICTURE... [--paper fit|NAME]");
+    const QString paper = args.options.value("--paper", "fit");
+    return writeVia(args, args.positional[1],
+                    [&](const QString &temp) { return PdfTools::createFromImages(temp, args.positional.mid(2), paper); });
+}
+
+int combineFiles(const Args &args)
+{
+    if (args.positional.size() < 4)
+        return fail(args, "usage: yuzupdf combine OUT IN1 IN2...");
+    return writeVia(args, args.positional[1],
+                    [&](const QString &temp) { return PdfTools::combine(temp, args.positional.mid(2)); });
+}
+
+int extract(const Args &args)
+{
+    if (args.positional.size() < 3 || !args.options.contains("--pages"))
+        return fail(args, "usage: yuzupdf extract IN OUT --pages 1-3,5");
+    const QByteArray password = documentPassword(args);
+    QString error;
+    const QList<int> list = pagesOption(args, args.positional[1], password, &error);
+    if (list.isEmpty())
+        return fail(args, error);
+    return writeVia(args, args.positional[2],
+                    [&](const QString &temp) { return PdfTools::extractPages(args.positional[1], temp, list, password); });
+}
+
+int splitFile(const Args &args)
+{
+    if (args.positional.size() < 3)
+        return fail(args, "usage: yuzupdf split IN FOLDER [--every N]");
+    QStringList written;
+    const auto result = PdfTools::split(args.positional[1], args.positional[2], QFileInfo(args.positional[1]).completeBaseName(),
+                                        args.options.value("--every", "1").toInt(), documentPassword(args), &written);
+    if (!result.ok)
+        return fail(args, result.error);
+    return succeed(args, {{"files", QJsonArray::fromStringList(written)}}, written.join('\n'));
+}
+
+int watermark(const Args &args)
+{
+    if (args.positional.size() < 3 || !args.options.contains("--text"))
+        return fail(args, "usage: yuzupdf watermark IN OUT --text TEXT [--color] [--opacity] [--angle] [--font-size] [--behind] [--pages]");
+    const QByteArray password = documentPassword(args);
+    PdfTools::Watermark mark;
+    mark.text = args.option("--text").replace("\\n", "\n");
+    mark.color = args.options.value("--color", mark.color);
+    mark.opacity = args.options.value("--opacity", "0.25").toDouble();
+    mark.angle = args.options.value("--angle", "45").toDouble();
+    mark.fontSize = args.options.value("--font-size", "0").toDouble();
+    mark.behind = args.has("--behind");
+    QString error;
+    mark.pages = pagesOption(args, args.positional[1], password, &error);
+    if (!error.isEmpty())
+        return fail(args, error);
+    return writeVia(args, args.positional[2],
+                    [&](const QString &temp) { return PdfTools::watermark(args.positional[1], temp, mark, password); });
+}
+
+int stamp(const Args &args)
+{
+    if (args.positional.size() < 3)
+        return fail(args, "usage: yuzupdf stamp IN OUT --bottom-center \"Page {page} of {pages}\" ...");
+    const QByteArray password = documentPassword(args);
+    PdfTools::HeaderFooter spec;
+    spec.topLeft = args.option("--top-left");
+    spec.topCenter = args.option("--top-center");
+    spec.topRight = args.option("--top-right");
+    spec.bottomLeft = args.option("--bottom-left");
+    spec.bottomCenter = args.option("--bottom-center");
+    spec.bottomRight = args.option("--bottom-right");
+    spec.fontSize = args.options.value("--font-size", "10").toDouble();
+    spec.color = args.options.value("--color", spec.color);
+    spec.margin = args.options.value("--margin", "36").toDouble();
+    spec.startNumber = args.options.value("--start", "1").toInt();
+    spec.batesPrefix = args.option("--bates-prefix");
+    spec.batesSuffix = args.option("--bates-suffix");
+    spec.batesStart = args.options.value("--bates-start", "1").toInt();
+    spec.batesDigits = args.options.value("--bates-digits", "6").toInt();
+    spec.fileName = QFileInfo(args.positional[1]).fileName();
+    QString error;
+    spec.pages = pagesOption(args, args.positional[1], password, &error);
+    if (!error.isEmpty())
+        return fail(args, error);
+    return writeVia(args, args.positional[2],
+                    [&](const QString &temp) { return PdfTools::headerFooter(args.positional[1], temp, spec, password); });
+}
+
+int protect(const Args &args)
+{
+    if (args.positional.size() < 3 || !args.has("--passwords-stdin"))
+        return fail(args, "usage: yuzupdf protect IN OUT --passwords-stdin [--no-print] [--no-copy] [--no-edit] [--no-annotate]");
+    const QByteArray password = documentPassword(args);
+    const int first = args.has("--password-stdin") ? 1 : 0;
+    PdfTools::Protection protection;
+    protection.openPassword = stdinLines().value(first).toUtf8();
+    protection.permissionsPassword = stdinLines().value(first + 1).toUtf8();
+    protection.print = !args.has("--no-print");
+    protection.copy = !args.has("--no-copy");
+    protection.edit = !args.has("--no-edit");
+    protection.annotate = !args.has("--no-annotate");
+    return writeVia(args, args.positional[2],
+                    [&](const QString &temp) { return PdfTools::protect(args.positional[1], temp, protection, password); });
+}
+
+int unprotect(const Args &args)
+{
+    if (args.positional.size() < 3)
+        return fail(args, "usage: yuzupdf unprotect IN OUT [--password-stdin]");
+    const QByteArray password = documentPassword(args);
+    return writeVia(args, args.positional[2],
+                    [&](const QString &temp) { return PdfTools::unprotect(args.positional[1], temp, password); });
+}
+
+int compress(const Args &args)
+{
+    if (args.positional.size() < 3)
+        return fail(args, "usage: yuzupdf compress IN OUT [--images]");
+    const QByteArray password = documentPassword(args);
+    const qint64 before = QFileInfo(args.positional[1]).size();
+    QTemporaryDir dir;
+    const QString temp = dir.filePath("out.pdf");
+    auto result = PdfTools::compress(args.positional[1], temp, password, args.has("--images"));
+    const qint64 after = QFileInfo(temp).size();
+    if (result.ok)
+        result = PdfOps::atomicCopy(temp, args.positional[2]);
+    if (!result.ok)
+        return fail(args, result.error);
+    return succeed(args, {{"output", QFileInfo(args.positional[2]).absoluteFilePath()}, {"before", before}, {"after", after}},
+                   QString("Wrote %1 (%2 -> %3 bytes)").arg(args.positional[2]).arg(before).arg(after));
+}
+
+int flatten(const Args &args)
+{
+    if (args.positional.size() < 3)
+        return fail(args, "usage: yuzupdf flatten IN OUT");
+    const QByteArray password = documentPassword(args);
+    return writeVia(args, args.positional[2],
+                    [&](const QString &temp) { return PdfTools::flatten(args.positional[1], temp, password); });
+}
+
+int ocr(const Args &args)
+{
+    if (args.positional.size() < 3)
+        return fail(args, "usage: yuzupdf ocr IN OUT [--lang eng]");
+    const QByteArray password = documentPassword(args);
+    int recognized = 0;
+    return writeVia(
+        args, args.positional[2],
+        [&](const QString &temp) {
+            return PdfTools::recognizeText(args.positional[1], temp, password, args.options.value("--lang", "eng"),
+                                           [&](int done, int total) {
+                                               if (!args.json && done < total)
+                                                   err() << "page " << done + 1 << " of " << total << "\r", err().flush();
+                                           },
+                                           &recognized);
+        },
+        [&] { return QJsonObject{{"recognized", recognized}}; });
+}
+
+int props(const Args &args)
+{
+    if (args.positional.size() < 2)
+        return fail(args, "usage: yuzupdf props FILE [OUT --title T --author A --subject S --keywords K]");
+    QString error;
+    auto doc = open(args, args.positional[1], &error);
+    if (!doc)
+        return fail(args, error);
+    if (args.positional.size() < 3) {
+        const QJsonObject p = PdfTools::properties(doc.get(), args.positional[1]);
+        QString text;
+        for (const QString &key : p.keys())
+            text += QString("%1: %2\n").arg(key, p[key].toVariant().toString());
+        return succeed(args, p, text);
+    }
+    QJsonObject values;
+    for (const QString &key : {QString("title"), QString("author"), QString("subject"), QString("keywords")})
+        if (args.options.contains("--" + key))
+            values[key] = args.option("--" + key);
+    auto result = PdfTools::setProperties(doc.get(), values);
+    if (!result.ok)
+        return fail(args, result.error);
+    return writeVia(args, args.positional[2], [&](const QString &temp) { return PdfOps::saveWithChanges(doc.get(), temp); });
+}
+
+int text(const Args &args)
+{
+    if (args.positional.size() < 2)
+        return fail(args, "usage: yuzupdf text FILE [--pages 1-3]");
+    QString error;
+    auto doc = open(args, args.positional[1], &error);
+    if (!doc)
+        return fail(args, error);
+    const QList<int> list = pagesOption(args, args.positional[1], documentPassword(args), &error);
+    if (!error.isEmpty())
+        return fail(args, error);
+    const QString t = PdfTools::text(doc.get(), list);
+    return succeed(args, {{"text", t}}, t);
+}
+
+int unsign(const Args &args)
+{
+    if (args.positional.size() < 3)
+        return fail(args, "usage: yuzupdf unsign IN OUT [--field NAME] [--remove-field]");
+    const QByteArray password = documentPassword(args);
+    QStringList names;
+    // --field may repeat; the parser keeps the last, so read them all here.
+    for (int i = 0; i + 1 < QCoreApplication::arguments().size(); ++i)
+        if (QCoreApplication::arguments()[i] == "--field")
+            names << QCoreApplication::arguments()[i + 1];
+    if (names.isEmpty() && args.options.contains("--field"))
+        names << args.option("--field");
+    int cleared = 0;
+    return writeVia(args, args.positional[2], [&](const QString &temp) {
+        return clearSignatures(args.positional[1], temp, password, names, args.has("--remove-field"), &cleared);
+    }, [&] { return QJsonObject{{"cleared", cleared}}; });
 }
 
 QString cardText(const Signer::CardStatus &status)
@@ -540,6 +832,21 @@ int run(const QStringList &raw)
     if (command == "sign") return sign(args);
     if (command == "skill") return skill(args);
     if (command == "update-check") return updateCheck(args);
+    if (command == "new") return newDocument(args);
+    if (command == "images") return images(args);
+    if (command == "combine") return combineFiles(args);
+    if (command == "extract") return extract(args);
+    if (command == "split") return splitFile(args);
+    if (command == "watermark") return watermark(args);
+    if (command == "stamp") return stamp(args);
+    if (command == "protect") return protect(args);
+    if (command == "unprotect") return unprotect(args);
+    if (command == "compress") return compress(args);
+    if (command == "flatten") return flatten(args);
+    if (command == "ocr") return ocr(args);
+    if (command == "props") return props(args);
+    if (command == "text") return text(args);
+    if (command == "unsign") return unsign(args);
     return fail(args, "unknown command " + command);
 }
 

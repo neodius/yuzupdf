@@ -61,31 +61,6 @@ std::unique_ptr<Poppler::Page> pageAt(Poppler::Document *doc, int page, Result *
     return p;
 }
 
-Result runQpdf(QStringList args, const QByteArray &password)
-{
-    const QString qpdf = qpdfPath();
-    if (qpdf.isEmpty())
-        return Result::failure(QObject::tr("qpdf is not installed, so pages can't be changed. Install the qpdf package from your distribution."));
-    // The password goes in on stdin, never on the command line where other
-    // users could read it from the process list.
-    if (!password.isEmpty())
-        args.prepend("--password-file=-");
-    args.prepend("--warning-exit-0");
-    QProcess process;
-    process.start(qpdf, args);
-    if (!process.waitForStarted(5000))
-        return Result::failure(QObject::tr("qpdf could not be started."));
-    if (!password.isEmpty())
-        process.write(password + "\n");
-    process.closeWriteChannel();
-    process.waitForFinished(120000);
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-        const QString detail = QString::fromUtf8(process.readAllStandardError()).trimmed();
-        return Result::failure(QObject::tr("qpdf failed: %1").arg(detail.isEmpty() ? QObject::tr("unknown error") : detail));
-    }
-    return {};
-}
-
 QString pageList(const QList<int> &zeroBased)
 {
     QStringList parts;
@@ -147,9 +122,39 @@ QString annotationType(Poppler::Annotation::SubType type)
 
 } // namespace
 
+Result runQpdf(QStringList args, const QByteArray &password)
+{
+    const QString qpdf = qpdfPath();
+    if (qpdf.isEmpty())
+        return Result::failure(QObject::tr("qpdf is not installed, so pages can't be changed. Install the qpdf package from your distribution."));
+    // The password goes in on stdin, never on the command line where other
+    // users could read it from the process list.
+    if (!password.isEmpty())
+        args.prepend("--password-file=-");
+    args.prepend("--warning-exit-0");
+    QProcess process;
+    process.start(qpdf, args);
+    if (!process.waitForStarted(5000))
+        return Result::failure(QObject::tr("qpdf could not be started."));
+    if (!password.isEmpty())
+        process.write(password + "\n");
+    process.closeWriteChannel();
+    process.waitForFinished(120000);
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        const QString detail = QString::fromUtf8(process.readAllStandardError()).trimmed();
+        return Result::failure(QObject::tr("qpdf failed: %1").arg(detail.isEmpty() ? QObject::tr("unknown error") : detail));
+    }
+    return {};
+}
+
 QString qpdfPath()
 {
     return QStandardPaths::findExecutable("qpdf");
+}
+
+int pageCount(const QString &path, const QByteArray &password)
+{
+    return countPages(path, password);
 }
 
 std::unique_ptr<Poppler::Document> load(const QString &path, const QByteArray &password, QString *error,
@@ -569,6 +574,42 @@ Result addImageStamp(Poppler::Document *doc, int pageIndex, const QRectF &rect, 
     stamp->setContents(contents);
     stamp->setStampCustomImage(image);
     page->addAnnotation(stamp.get());
+    return {};
+}
+
+Result addShape(Poppler::Document *doc, int pageIndex, const QString &kind, const QPointF &from, const QPointF &to,
+                const QString &color, double width)
+{
+    Result error;
+    auto page = pageAt(doc, pageIndex, &error);
+    if (!page)
+        return error;
+    const QRectF box = QRectF(from, to).normalized();
+    const double pad = 0.01;
+    std::unique_ptr<Poppler::Annotation> shape;
+    if (kind == "rectangle" || kind == "ellipse") {
+        if (box.width() < 0.002 || box.height() < 0.002)
+            return Result::failure(QObject::tr("Drag out the shape."));
+        auto geom = std::make_unique<Poppler::GeomAnnotation>();
+        geom->setGeomType(kind == "ellipse" ? Poppler::GeomAnnotation::InscribedCircle
+                                            : Poppler::GeomAnnotation::InscribedSquare);
+        geom->setBoundary(box);
+        shape = std::move(geom);
+    } else if (kind == "line" || kind == "arrow") {
+        if (QLineF(from, to).length() < 0.003)
+            return Result::failure(QObject::tr("Drag out the line."));
+        auto line = std::make_unique<Poppler::LineAnnotation>(Poppler::LineAnnotation::StraightLine);
+        line->setLinePoints({from, to});
+        if (kind == "arrow")
+            line->setLineEndStyle(Poppler::LineAnnotation::OpenArrow);
+        line->setBoundary(box.adjusted(-pad, -pad, pad, pad));
+        shape = std::move(line);
+    } else {
+        return Result::failure(QObject::tr("%1 isn't a shape.").arg(kind));
+    }
+    shape->setAuthor(authorName());
+    shape->setStyle(styleWith(*shape, color, qBound(0.5, width, 20.0)));
+    page->addAnnotation(shape.get());
     return {};
 }
 

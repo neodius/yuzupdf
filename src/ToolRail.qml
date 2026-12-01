@@ -24,6 +24,7 @@ Rectangle {
         { id: "text", label: qsTr("Text"), key: "T", icon: Icons.text },
         { id: "sign", label: qsTr("Sign"), key: "S", icon: Icons.sign, always: true },
         { id: "pages", label: qsTr("Pages"), key: "P", icon: Icons.pages },
+        { id: "edit", label: qsTr("Edit"), key: "E", icon: Icons.edit },
         { id: "view", label: qsTr("View"), key: "F", icon: Icons.view, always: true }
     ]
 

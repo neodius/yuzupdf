@@ -15,6 +15,10 @@
 
 namespace {
 
+struct FileWriter : FPDF_FILEWRITE {
+    QFile *file;
+};
+
 // PDFium starts once per process (its V8 with it) and stays up; shutting V8
 // down at exit only invites crashes in other teardown.
 void initLibrary()
@@ -250,6 +254,44 @@ XfaEngine::XfaEngine(QObject *parent) : QObject(parent), d(std::make_unique<Priv
 XfaEngine::~XfaEngine()
 {
     close();
+}
+
+bool XfaEngine::generateAppearances(const QString &in, const QString &out, const QByteArray &password, QString *error)
+{
+    initLibrary();
+    FPDF_DOCUMENT doc = FPDF_LoadDocument(QFile::encodeName(in).constData(), password.isEmpty() ? nullptr : password.constData());
+    if (!doc) {
+        if (error)
+            *error = tr("PDFium couldn't open this PDF.");
+        return false;
+    }
+    // Drawing a page with its annotations makes PDFium generate the
+    // appearances that are missing and keep them in the document.
+    FPDF_BITMAP bitmap = FPDFBitmap_Create(8, 8, 0);
+    for (int i = 0; i < FPDF_GetPageCount(doc); ++i) {
+        if (FPDF_PAGE page = FPDF_LoadPage(doc, i)) {
+            FPDF_RenderPageBitmap(bitmap, page, 0, 0, 8, 8, 0, FPDF_ANNOT);
+            FPDF_ClosePage(page);
+        }
+    }
+    FPDFBitmap_Destroy(bitmap);
+    QFile file(out);
+    bool ok = file.open(QIODevice::WriteOnly | QIODevice::Truncate);
+    if (ok) {
+        FileWriter writer {};
+        writer.version = 1;
+        writer.file = &file;
+        writer.WriteBlock = [](FPDF_FILEWRITE *self, const void *data, unsigned long size) -> int {
+            QFile *f = static_cast<FileWriter *>(self)->file;
+            return f->write(static_cast<const char *>(data), qint64(size)) == qint64(size);
+        };
+        ok = FPDF_SaveAsCopy(doc, &writer, FPDF_NO_INCREMENTAL);
+        file.close();
+    }
+    FPDF_CloseDocument(doc);
+    if (!ok && error)
+        *error = tr("%1 can't be written.").arg(out);
+    return ok;
 }
 
 QString XfaEngine::version()
@@ -567,12 +609,6 @@ bool XfaEngine::hasFocus() const
 {
     return d->focused;
 }
-
-namespace {
-struct FileWriter : FPDF_FILEWRITE {
-    QFile *file;
-};
-} // namespace
 
 bool XfaEngine::save(const QString &path, bool incremental, QString *error)
 {

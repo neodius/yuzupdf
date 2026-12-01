@@ -14,8 +14,10 @@
 #include "filepicker.h"
 #include "pagerenderer.h"
 #include "pdfops.h"
+#include "pdftools.h"
 #include "signaturelooks.h"
 #include "signer.h"
+#include "signfield.h"
 #include "theme.h"
 #include "translator.h"
 #include "xfa.h"
@@ -322,6 +324,96 @@ private slots:
         QVERIFY(!sigs[0].toObject()["coversDocument"].toBool());
         // The edit was appended: the signed bytes are a prefix of the result.
         QVERIFY(readAll(edited).startsWith(readAll(second.output)));
+    }
+
+    void clearsSignatures()
+    {
+        if (!m_canSign)
+            QSKIP("certutil (nss) is not available");
+        const auto certificates = Signer::certificates();
+        QTemporaryDir dir;
+        Signer::Request first;
+        first.input = FIXTURE;
+        first.output = dir.filePath("one.pdf");
+        first.nickname = certificates[0].nickname;
+        first.field = "RequesterSignature";
+        Signer::stamp(first, certificates[0]);
+        QVERIFY(Signer::sign(first).ok);
+        Signer::Request second = first;
+        second.input = first.output;
+        second.output = dir.filePath("two.pdf");
+        second.field.clear();
+        second.page = 1;
+        second.rect = QRectF(0.5, 0.7, 0.35, 0.09);
+        QVERIFY(Signer::sign(second).ok);
+
+        QString error;
+        auto doc = PdfOps::load(second.output, {}, &error);
+        auto sigs = PdfOps::signatures(doc.get());
+        QCOMPARE(sigs.size(), 2);
+        const QString later = sigs[1].toObject()["name"].toString();
+
+        // Clearing the later one: the first still verifies, and the clear is
+        // appended to the signed bytes.
+        const QString clearedLater = dir.filePath("cleared-later.pdf");
+        int cleared = 0;
+        auto result = clearSignatures(second.output, clearedLater, {}, {later}, false, &cleared);
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(cleared, 1);
+        QVERIFY(readAll(clearedLater).startsWith(readAll(second.output)));
+        doc = PdfOps::load(clearedLater, {}, &error);
+        sigs = PdfOps::signatures(doc.get());
+        QCOMPARE(sigs.size(), 2);
+        for (const auto &s : sigs) {
+            const auto o = s.toObject();
+            if (o["name"].toString() == later)
+                QCOMPARE(o["signed"].toBool(), false);
+            else
+                QCOMPARE(o["status"].toString(), QString("valid"));
+        }
+        // The emptied field can be signed again.
+        Signer::Request again = first;
+        again.input = clearedLater;
+        again.output = dir.filePath("resigned.pdf");
+        again.field = later;
+        QVERIFY2(Signer::sign(again).ok, qPrintable(Signer::sign(again).error));
+
+        // Clearing the earlier one leaves the later one intact.
+        const QString clearedFirst = dir.filePath("cleared-first.pdf");
+        QVERIFY(clearSignatures(second.output, clearedFirst, {}, {"RequesterSignature"}, false).ok);
+        doc = PdfOps::load(clearedFirst, {}, &error);
+        for (const auto &s : PdfOps::signatures(doc.get())) {
+            const auto o = s.toObject();
+            if (o["name"].toString() == "RequesterSignature")
+                QCOMPARE(o["signed"].toBool(), false);
+            else
+                QCOMPARE(o["status"].toString(), QString("valid"));
+        }
+
+        // All at once, fields and all.
+        const QString none = dir.filePath("none.pdf");
+        QVERIFY(clearSignatures(second.output, none, {}, {}, true, &cleared).ok);
+        QCOMPARE(cleared, 2);
+        doc = PdfOps::load(none, {}, &error);
+        QVERIFY(PdfOps::signatures(doc.get()).isEmpty());
+        QCOMPARE(fieldNamed(doc.get(), "Name")["kind"].toString(), QString("text"));
+        QCOMPARE(clearSignatures(clearedFirst, dir.filePath("x.pdf"), {}, {"RequesterSignature"}, false).code, QString("nothing"));
+        QVERIFY(!clearSignatures(second.output, dir.filePath("x.pdf"), {}, {"Nope"}, false).ok);
+
+        // In the window: Clear all, then Back.
+        FakePicker picker;
+        Backend backend(&picker, new PageRenderer);
+        backend.open(second.output);
+        QSignalSpy checked(&backend, &Backend::signaturesChanged);
+        QVERIFY(checked.wait(10000));
+        QVERIFY(backend.hasSignedSignatures());
+        backend.clearAllSignatures(false);
+        QVERIFY(checked.wait(10000));
+        QVERIFY(!backend.hasSignedSignatures());
+        QVERIFY(backend.dirty());
+        backend.undo();
+        QVERIFY(checked.wait(10000));
+        QVERIFY(backend.hasSignedSignatures());
     }
 
     void makesSignatureLooks()
@@ -772,6 +864,50 @@ private slots:
         QVERIFY(readAll(FIXTURE) != readAll(picker.next));
     }
 
+    void backendCreatesAndProtects()
+    {
+        if (PdfOps::qpdfPath().isEmpty())
+            QSKIP("qpdf is not installed");
+        FakePicker picker;
+        Backend backend(&picker, new PageRenderer);
+        backend.newBlank("letter", false, 2);
+        QVERIFY(backend.loaded());
+        QVERIFY(backend.untitled());
+        QVERIFY(backend.dirty());
+        QCOMPARE(backend.pageCount(), 2);
+        QCOMPARE(backend.fileName(), QString("Untitled.pdf"));
+
+        backend.insertBlankPage(1);
+        QCOMPARE(backend.pageCount(), 3);
+        backend.addHeaderFooter({{"bottomCenter", "Page {page} of {pages}"}});
+        QCOMPARE(backend.search("Page 3 of 3").size(), 1);
+
+        // A password, then back and forward across it.
+        backend.protect({{"openPassword", "pw"}});
+        QVERIFY(backend.encrypted());
+        backend.undo();
+        QVERIFY(!backend.encrypted());
+        backend.redo();
+        QVERIFY(backend.encrypted());
+        QCOMPARE(backend.pageCount(), 3);
+        backend.rotatePage(0, 90); // qpdf still opens it
+        QVERIFY(backend.encrypted());
+
+        QTemporaryDir dir;
+        picker.next = dir.filePath("made.pdf");
+        backend.save();
+        QVERIFY(!backend.untitled());
+        QCOMPARE(backend.fileName(), QString("made.pdf"));
+        QString error;
+        bool locked = false;
+        QVERIFY(!PdfOps::load(picker.next, {}, &error, &locked) && locked);
+        QVERIFY(PdfOps::load(picker.next, "pw", &error));
+
+        backend.unprotect();
+        QVERIFY(!backend.encrypted());
+        QVERIFY(backend.dirty());
+    }
+
     void backendAsksForPasswords()
     {
         if (PdfOps::qpdfPath().isEmpty())
@@ -800,6 +936,287 @@ private slots:
         // Page operations keep working on the encrypted copy.
         backend.rotatePage(0, 90);
         QVERIFY(backend.canUndo());
+    }
+
+    // ── Creating and the document tools ─────────────────────────────────
+
+    void createsBlankDocuments()
+    {
+        QTemporaryDir dir;
+        QString error;
+        const QString out = dir.filePath("blank.pdf");
+        QVERIFY(PdfTools::createBlank(out, PdfTools::paperSize("a4", true), 3).ok);
+        auto doc = PdfOps::load(out, {}, &error);
+        QVERIFY2(doc, qPrintable(error));
+        QCOMPARE(doc->numPages(), 3);
+        const QSizeF size = doc->page(2)->pageSizeF();
+        QVERIFY(std::abs(size.width() - 842) < 1.5 && std::abs(size.height() - 595) < 1.5);
+        QVERIFY(!PdfTools::createBlank(out, QSizeF(10, 10), 1).ok);
+        QVERIFY(!PdfTools::createBlank(out, PdfTools::paperSize("letter"), 0).ok);
+        QVERIFY(PdfTools::paperNames().contains(PdfTools::defaultPaper()));
+    }
+
+    void createsFromPicturesAndCombines()
+    {
+        if (PdfOps::qpdfPath().isEmpty())
+            QSKIP("qpdf is not installed");
+        QTemporaryDir dir;
+        QString error;
+        QImage wide(600, 300, QImage::Format_RGB32);
+        wide.fill(Qt::black);
+        wide.setDotsPerMeterX(qRound(300 / 0.0254));
+        wide.setDotsPerMeterY(qRound(300 / 0.0254));
+        QVERIFY(wide.save(dir.filePath("wide.png")));
+        QImage tall(200, 400, QImage::Format_RGB32);
+        tall.fill(Qt::black);
+        QVERIFY(tall.save(dir.filePath("tall.jpg")));
+
+        const QString fitted = dir.filePath("fitted.pdf"), letter = dir.filePath("letter.pdf");
+        QVERIFY(PdfTools::createFromImages(fitted, {dir.filePath("wide.png"), dir.filePath("tall.jpg")}).ok);
+        auto doc = PdfOps::load(fitted, {}, &error);
+        QCOMPARE(doc->numPages(), 2);
+        // 600 px at 300 dpi is two inches.
+        QVERIFY(std::abs(doc->page(0)->pageSizeF().width() - 144) < 1.5);
+        QVERIFY(inkIn(fitted, 0, QRectF(0.1, 0.1, 0.8, 0.8)) > 0.95);
+
+        QVERIFY(PdfTools::createFromImages(letter, {dir.filePath("wide.png")}, "letter").ok);
+        doc = PdfOps::load(letter, {}, &error);
+        // A wide picture turns the page.
+        QVERIFY(std::abs(doc->page(0)->pageSizeF().width() - 792) < 1.5);
+        QVERIFY(!PdfTools::createFromImages(letter, {dir.filePath("missing.png")}).ok);
+
+        const QString combined = dir.filePath("combined.pdf");
+        QVERIFY(PdfTools::combine(combined, {FIXTURE, fitted, FIXTURE}).ok);
+        doc = PdfOps::load(combined, {}, &error);
+        QCOMPARE(doc->numPages(), 6);
+        QVERIFY(doc->page(5)->text(QRectF()).contains("PAGE TWO"));
+        QVERIFY(!PdfTools::combine(combined, {FIXTURE}).ok);
+    }
+
+    void parsesPageRanges()
+    {
+        QString error;
+        QCOMPARE(PdfTools::parsePages("1-3, 5, z", 6, &error), QList<int>({0, 1, 2, 4, 5}));
+        QCOMPARE(PdfTools::parsePages("", 3, &error), QList<int>({0, 1, 2}));
+        QCOMPARE(PdfTools::parsePages("3-1", 3, &error), QList<int>({2, 1, 0}));
+        QVERIFY(PdfTools::parsePages("2-9", 3, &error).isEmpty());
+        QVERIFY(error.contains("2-9"));
+        QVERIFY(PdfTools::parsePages("x", 3, &error).isEmpty());
+    }
+
+    void organizesPages()
+    {
+        if (PdfOps::qpdfPath().isEmpty())
+            QSKIP("qpdf is not installed");
+        QTemporaryDir dir;
+        QString error;
+        const QString blank = dir.filePath("blank.pdf"), twice = dir.filePath("twice.pdf"),
+                      extracted = dir.filePath("extracted.pdf");
+        QVERIFY(PdfTools::insertBlankPage(FIXTURE, blank, 0, QSizeF(612, 792), {}).ok);
+        auto doc = PdfOps::load(blank, {}, &error);
+        QCOMPARE(doc->numPages(), 3);
+        QVERIFY(doc->page(1)->text(QRectF()).trimmed().isEmpty());
+        QVERIFY(doc->page(2)->text(QRectF()).contains("PAGE TWO"));
+
+        QVERIFY(PdfTools::duplicatePage(FIXTURE, twice, 1, {}).ok);
+        doc = PdfOps::load(twice, {}, &error);
+        QCOMPARE(doc->numPages(), 3);
+        QVERIFY(doc->page(2)->text(QRectF()).contains("PAGE TWO"));
+
+        QVERIFY(PdfTools::extractPages(FIXTURE, extracted, {1}, {}).ok);
+        doc = PdfOps::load(extracted, {}, &error);
+        QCOMPARE(doc->numPages(), 1);
+        QVERIFY(doc->page(0)->text(QRectF()).contains("PAGE TWO"));
+
+        QDir(dir.path()).mkdir("parts");
+        QStringList written;
+        QVERIFY(PdfTools::split(twice, dir.filePath("parts"), "form", 2, {}, &written).ok);
+        QCOMPARE(written.size(), 2);
+        QCOMPARE(PdfOps::pageCount(dir.filePath("parts/form-1.pdf"), {}), 2);
+        QCOMPARE(PdfOps::pageCount(dir.filePath("parts/form-2.pdf"), {}), 1);
+    }
+
+    void stampsWatermarksAndNumbers()
+    {
+        if (PdfOps::qpdfPath().isEmpty())
+            QSKIP("qpdf is not installed");
+        QTemporaryDir dir;
+        QString error;
+        // On a rotated page as well: the marks stay upright.
+        const QString rotated = dir.filePath("rotated.pdf");
+        QVERIFY(PdfOps::rotatePage(FIXTURE, rotated, 1, 90, {}).ok);
+
+        PdfTools::Watermark mark;
+        mark.text = "DRAFT";
+        mark.opacity = 1;
+        mark.color = "#000000";
+        const QString marked = dir.filePath("marked.pdf");
+        QVERIFY(PdfTools::watermark(rotated, marked, mark, {}).ok);
+        QVERIFY(inkIn(marked, 0, QRectF(0.3, 0.3, 0.4, 0.4)) > inkIn(rotated, 0, QRectF(0.3, 0.3, 0.4, 0.4)) + 0.05);
+        auto doc = PdfOps::load(marked, {}, &error);
+        QVERIFY(inkIn(marked, 1, QRectF(0.3, 0.3, 0.4, 0.4)) > inkIn(rotated, 1, QRectF(0.3, 0.3, 0.4, 0.4)) + 0.05);
+        // Fields stay fillable.
+        QCOMPARE(fieldNamed(doc.get(), "Name")["kind"].toString(), QString("text"));
+
+        PdfTools::HeaderFooter numbers;
+        numbers.bottomCenter = "Page {page} of {pages}";
+        numbers.topRight = "{bates}";
+        numbers.batesPrefix = "ABC";
+        numbers.batesStart = 41;
+        const QString numbered = dir.filePath("numbered.pdf");
+        QVERIFY(PdfTools::headerFooter(rotated, numbered, numbers, {}).ok);
+        doc = PdfOps::load(numbered, {}, &error);
+        QVERIFY(doc->page(0)->text(QRectF()).contains("Page 1 of 2"));
+        QVERIFY(doc->page(1)->text(QRectF()).contains("ABC000042"));
+        // The footer sits at the bottom of the page as it's shown.
+        const auto hits = PdfOps::search(doc.get(), "Page 2 of 2");
+        QCOMPARE(hits.size(), 1);
+        QVERIFY(hits[0].toObject()["rect"].toObject()["y"].toDouble() > 0.85);
+        QCOMPARE(PdfTools::expandSlot("{file} {page}", numbers, 4, 4, 9), QString(" 5"));
+        QVERIFY(!PdfTools::headerFooter(rotated, numbered, PdfTools::HeaderFooter(), {}).ok);
+    }
+
+    void protectsAndUnprotects()
+    {
+        if (PdfOps::qpdfPath().isEmpty())
+            QSKIP("qpdf is not installed");
+        QTemporaryDir dir;
+        QString error;
+        bool locked = false;
+        PdfTools::Protection protection;
+        protection.openPassword = "open sesame";
+        protection.print = false;
+        const QString out = dir.filePath("locked.pdf"), opened = dir.filePath("opened.pdf");
+        QVERIFY(PdfTools::protect(FIXTURE, out, protection, {}).ok);
+        QVERIFY(!PdfOps::load(out, {}, &error, &locked));
+        QVERIFY(locked);
+        auto doc = PdfOps::load(out, "open sesame", &error);
+        QVERIFY2(doc, qPrintable(error));
+        QVERIFY(!doc->okToPrint());
+        QVERIFY(doc->okToCopy());
+        QVERIFY(!readAll(out).contains("open sesame"));
+
+        QVERIFY(PdfTools::unprotect(out, opened, "open sesame").ok);
+        doc = PdfOps::load(opened, {}, &error);
+        QVERIFY(doc && !doc->isEncrypted());
+        QVERIFY(!PdfTools::protect(FIXTURE, out, PdfTools::Protection(), {}).ok);
+    }
+
+    void compressesAndFlattens()
+    {
+        if (PdfOps::qpdfPath().isEmpty())
+            QSKIP("qpdf is not installed");
+        QTemporaryDir dir;
+        QString error;
+        const QString small = dir.filePath("small.pdf"), flat = dir.filePath("flat.pdf");
+        QVERIFY(PdfTools::compress(FIXTURE, small, {}, true).ok);
+        QVERIFY(QFileInfo(small).size() <= QFileInfo(FIXTURE).size());
+        QCOMPARE(PdfOps::pageCount(small, {}), 2);
+
+        auto doc = PdfOps::load(FIXTURE, {}, &error);
+        QVERIFY(PdfOps::setFieldValue(doc.get(), "Name", "Flat, Fran").ok);
+        QVERIFY(PdfOps::addShape(doc.get(), 0, "rectangle", QPointF(0.1, 0.8), QPointF(0.3, 0.9), "#000000", 3).ok);
+        const QString filled = dir.filePath("filled.pdf");
+        QVERIFY(PdfOps::saveWithChanges(doc.get(), filled).ok);
+        QVERIFY(PdfTools::flatten(filled, flat, {}).ok);
+        doc = PdfOps::load(flat, {}, &error);
+        // Only the empty signature field is left: it has nothing to draw yet,
+        // and can still be signed.
+        const auto left = PdfOps::fields(doc.get());
+        QCOMPARE(left.size(), 1);
+        QCOMPARE(left[0].toObject()["kind"].toString(), QString("signature"));
+        QVERIFY(PdfOps::annotations(doc.get(), 0).isEmpty());
+        QVERIFY(doc->page(0)->text(QRectF()).contains("Flat, Fran"));
+        QVERIFY(inkIn(flat, 0, QRectF(0.1, 0.8, 0.2, 0.1)) > 0.01);
+    }
+
+    void drawsShapes()
+    {
+        QString error;
+        auto doc = PdfOps::load(FIXTURE, {}, &error);
+        QVERIFY(PdfOps::addShape(doc.get(), 0, "ellipse", QPointF(0.5, 0.5), QPointF(0.4, 0.4), "#E5484D").ok);
+        QVERIFY(PdfOps::addShape(doc.get(), 0, "arrow", QPointF(0.1, 0.1), QPointF(0.3, 0.2), "#1F4FD8").ok);
+        QVERIFY(PdfOps::addShape(doc.get(), 0, "line", QPointF(0.1, 0.3), QPointF(0.3, 0.3), "#1F4FD8").ok);
+        QVERIFY(!PdfOps::addShape(doc.get(), 0, "rectangle", QPointF(0.1, 0.1), QPointF(0.1, 0.1), "#000000").ok);
+        QVERIFY(!PdfOps::addShape(doc.get(), 0, "star", QPointF(0.1, 0.1), QPointF(0.2, 0.2), "#000000").ok);
+        QTemporaryDir dir;
+        const QString out = dir.filePath("shapes.pdf");
+        QVERIFY(PdfOps::saveWithChanges(doc.get(), out).ok);
+        auto reread = PdfOps::load(out, {}, &error);
+        QStringList types;
+        for (const auto &a : PdfOps::annotations(reread.get(), 0))
+            types << a.toObject()["type"].toString();
+        types.sort();
+        QCOMPARE(types, QStringList({"line", "line", "shape"}));
+        QVERIFY(inkIn(out, 0, QRectF(0.38, 0.38, 0.24, 0.24)) > 0.005);
+    }
+
+    void editsPropertiesAndExports()
+    {
+        QTemporaryDir dir;
+        QString error;
+        auto doc = PdfOps::load(FIXTURE, {}, &error);
+        QVERIFY(PdfTools::setProperties(doc.get(), {{"title", "Leave Request"}, {"author", "Doe, Jane"},
+                                                    {"keywords", "leave, form"}}).ok);
+        const QString out = dir.filePath("props.pdf");
+        QVERIFY(PdfOps::saveWithChanges(doc.get(), out).ok);
+        auto reread = PdfOps::load(out, {}, &error);
+        const QJsonObject props = PdfTools::properties(reread.get(), out);
+        QCOMPARE(props["title"].toString(), QString("Leave Request"));
+        QCOMPARE(props["author"].toString(), QString("Doe, Jane"));
+        QCOMPARE(props["keywords"].toString(), QString("leave, form"));
+        QCOMPARE(props["pages"].toInt(), 2);
+
+        const QString text = PdfTools::text(reread.get());
+        QVERIFY(text.contains("quick brown"));
+        QVERIFY(text.contains('\f'));
+        QVERIFY(!PdfTools::text(reread.get(), {0}).contains("PAGE TWO"));
+        QStringList written;
+        QVERIFY(PdfTools::exportImages(reread.get(), dir.path(), "page", 50, {1}, &written).ok);
+        QCOMPARE(written, QStringList({dir.filePath("page-2.png")}));
+        QVERIFY(!QImage(written.first()).isNull());
+    }
+
+    void recognizesText()
+    {
+        if (PdfOps::qpdfPath().isEmpty() || !PdfTools::canRecognizeText() ||
+            !PdfTools::recognitionLanguages().contains("eng"))
+            QSKIP("tesseract with English is not installed");
+        QTemporaryDir dir;
+        QString error;
+        // A "scan": a page that is only a picture of words.
+        QImage scan(1700, 2200, QImage::Format_RGB32);
+        scan.fill(Qt::white);
+        {
+            QPainter painter(&scan);
+            QFont font("Helvetica");
+            font.setPixelSize(80);
+            painter.setFont(font);
+            painter.setPen(Qt::black);
+            painter.drawText(QRect(150, 300, 1400, 200), Qt::AlignLeft, "Invoice number 4471");
+        }
+        scan.setDotsPerMeterX(qRound(200 / 0.0254));
+        scan.setDotsPerMeterY(qRound(200 / 0.0254));
+        QVERIFY(scan.save(dir.filePath("scan.png")));
+        const QString scanned = dir.filePath("scanned.pdf"), mixed = dir.filePath("mixed.pdf"),
+                      read = dir.filePath("read.pdf");
+        QVERIFY(PdfTools::createFromImages(scanned, {dir.filePath("scan.png")}).ok);
+        QVERIFY(PdfTools::combine(mixed, {FIXTURE, scanned}).ok);
+        int recognized = 0;
+        QList<int> progress;
+        QVERIFY(PdfTools::recognizeText(mixed, read, {}, "eng", [&](int done, int) { progress << done; }, &recognized).ok);
+        QCOMPARE(recognized, 1);
+        QCOMPARE(progress.last(), 1);
+        auto doc = PdfOps::load(read, {}, &error);
+        QCOMPARE(doc->numPages(), 3);
+        QVERIFY(doc->page(2)->text(QRectF()).contains("4471"));
+        // Where the words are on the picture.
+        const auto hits = PdfOps::search(doc.get(), "4471");
+        QCOMPARE(hits.size(), 1);
+        QVERIFY(std::abs(hits[0].toObject()["rect"].toObject()["y"].toDouble() - 0.15) < 0.05);
+        // The page looks the same.
+        QVERIFY(std::abs(inkIn(read, 2, QRectF(0, 0, 1, 1)) - inkIn(mixed, 2, QRectF(0, 0, 1, 1))) < 0.002);
+        QCOMPARE(PdfTools::recognizeText(read, dir.filePath("again.pdf"), {}, "eng").code, QString("has-text"));
     }
 
     void themeFallsBack()

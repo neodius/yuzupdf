@@ -23,6 +23,13 @@
         <file alias="TopBar.qml">TopBar.qml</file>
         <file alias="UpdateDialog.qml">UpdateDialog.qml</file>
         <file alias="YuzuMenuItem.qml">YuzuMenuItem.qml</file>
+        <file alias="NewDocumentDialog.qml">NewDocumentDialog.qml</file>
+        <file alias="WatermarkDialog.qml">WatermarkDialog.qml</file>
+        <file alias="HeaderFooterDialog.qml">HeaderFooterDialog.qml</file>
+        <file alias="ProtectDialog.qml">ProtectDialog.qml</file>
+        <file alias="PropertiesDialog.qml">PropertiesDialog.qml</file>
+        <file alias="PrintDialog.qml">PrintDialog.qml</file>
+        <file alias="PagesDialog.qml">PagesDialog.qml</file>
         <file alias="Icons.js">Icons.js</file>
         <file alias="icons/yuzu.svg">../pkgbuild/yuzupdf.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>

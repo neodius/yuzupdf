@@ -146,6 +146,19 @@ Item {
         onClicked: root.activate()
     }
 
+    // Right-click a signature for its menu, even when it's locked.
+    MouseArea {
+        anchors.fill: parent
+        enabled: root.isSignature && !root.editing
+        acceptedButtons: Qt.RightButton
+        onClicked: {
+            let full = root.field
+            for (const s of backend.signatures)
+                if (s.name === root.field.name) full = s
+            signatureMenu.openFor(full)
+        }
+    }
+
     ToolTip.visible: hover.hovered && !root.editing && (field.label || "").length > 0
     ToolTip.delay: 600
     ToolTip.text: field.label || ""

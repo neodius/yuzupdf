@@ -11,7 +11,9 @@ Rectangle {
 
     readonly property var groups: [
         { title: qsTr("Document"), keys: [
+            ["Ctrl+N", qsTr("New PDF: blank, from pictures, or combined")],
             ["Ctrl+O", qsTr("Open a PDF")],
+            ["Ctrl+P", qsTr("Print")],
             ["Ctrl+S", qsTr("Save")],
             ["Ctrl+Shift+S", qsTr("Save as")],
             ["Ctrl+Z", qsTr("Undo")],
@@ -32,9 +34,10 @@ Rectangle {
             ["H", qsTr("Highlight: click a word or drag over text")],
             ["N", qsTr("Sticky note")],
             ["T", qsTr("Text box")],
-            ["D", qsTr("Draw")],
+            ["D", qsTr("Draw: pen, rectangle, ellipse, line, arrow")],
             ["Del", qsTr("Delete the selected annotation")],
             ["P", qsTr("Pages: thumbnails, rotate, move, insert, delete")],
+            ["E", qsTr("Edit: watermark, header & footer, Bates, recognize text, flatten, reduce size, protect")],
             ["F", qsTr("View: find and zoom")] ] },
         { title: qsTr("Pages"), keys: [
             ["J  K", qsTr("Scroll down, up")],
@@ -44,6 +47,7 @@ Rectangle {
             ["R  Shift+R", qsTr("Rotate the page right, left")],
             ["Alt+↑  Alt+↓", qsTr("Move the page up, down")],
             ["Ctrl+I", qsTr("Insert a PDF after this page")],
+            ["Ctrl+B", qsTr("Insert a blank page after this page")],
             ["Ctrl+Del", qsTr("Delete this page")] ] }
     ]
 

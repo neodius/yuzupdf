@@ -16,6 +16,13 @@
 #include "pagerenderer.h"
 #include "xfa.h"
 #include "xfaengine.h"
+#include "pdftools.h"
+#include "signfield.h"
+#include <QLocale>
+#include <QPointer>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <algorithm>
 #include <QImage>
 #include <QTimer>
 
@@ -31,6 +38,20 @@ Backend::Backend(FilePicker *picker, PageRenderer *renderer, QObject *parent)
             insertFile(path, m_insertAfter);
         else if (tag == "signature-image")
             emit signatureImagePicked(path);
+        else if (tag == "extract")
+            writeExtract(path);
+        else if (tag == "split")
+            writeSplit(path);
+        else if (tag == "export-text")
+            writeText(path);
+        else if (tag == "export-images")
+            writeImages(path);
+    });
+    connect(m_picker, &FilePicker::pickedMany, this, [this](const QString &tag, const QStringList &paths) {
+        if (tag == "new-images")
+            createFromImages(paths, m_newPaper);
+        else if (tag == "combine")
+            combine(paths);
     });
     connect(m_picker, &FilePicker::failed, this, [this](const QString &tag, const QString &message) {
         emit errorOccurred(message);
@@ -419,17 +440,22 @@ void Backend::unlock(const QString &password)
         return;
     }
     check.reset();
+    if (adopt(path, password.toUtf8()))
+        emit historyChanged();
+}
 
+bool Backend::adopt(const QString &path, const QByteArray &password)
+{
     // Work on a private copy; the original stays exactly as it was.
     auto work = std::make_unique<QTemporaryDir>(QDir::tempPath() + "/yuzupdf-XXXXXX");
     if (!work->isValid()) {
         emit errorOccurred(tr("A working folder could not be made in %1.").arg(QDir::tempPath()));
-        return;
+        return false;
     }
     const QString first = work->filePath("v0.pdf");
     if (!QFile::copy(path, first)) {
         emit errorOccurred(tr("%1 could not be read.").arg(path));
-        return;
+        return false;
     }
 
     m_signatureWatcher.waitForFinished();
@@ -437,8 +463,10 @@ void Backend::unlock(const QString &password)
     m_originalPath = QFileInfo(path).absoluteFilePath();
     m_pendingPath.clear();
     m_savePath.clear();
-    m_password = password.toUtf8();
+    m_password = password;
     m_versions = {first};
+    m_versionPasswords = {password};
+    m_untitled = false;
     m_index = 0;
     m_savedIndex = 0;
     m_versionCounter = 0;
@@ -455,9 +483,9 @@ void Backend::unlock(const QString &password)
         emit documentChanged();
         emit pageCountChanged();
         emit historyChanged();
-        return;
+        return false;
     }
-    emit historyChanged();
+    return true;
 }
 
 void Backend::close()
@@ -467,6 +495,8 @@ void Backend::close()
     m_enginePath.clear();
     m_doc.reset();
     m_versions.clear();
+    m_versionPasswords.clear();
+    m_untitled = false;
     m_index = -1;
     m_originalPath.clear();
     m_signatures.clear();
@@ -481,6 +511,7 @@ void Backend::close()
 
 bool Backend::reload()
 {
+    m_password = m_versionPasswords.value(m_index, m_password);
     QString error;
     auto doc = PdfOps::load(m_versions[m_index], m_password, &error);
     if (!doc) {
@@ -522,17 +553,21 @@ void Backend::refreshSignatures()
     }));
 }
 
-bool Backend::pushVersion(const QString &path)
+bool Backend::pushVersion(const QString &path, const QByteArray *password)
 {
     // A new edit drops anything that was undone.
-    while (m_versions.size() > m_index + 1)
+    while (m_versions.size() > m_index + 1) {
         QFile::remove(m_versions.takeLast());
+        m_versionPasswords.removeLast();
+    }
     if (m_savedIndex > m_index)
         m_savedIndex = -1;
     m_versions << path;
+    m_versionPasswords << (password ? *password : m_password);
     ++m_index;
     if (!reload()) {
         m_versions.removeLast();
+        m_versionPasswords.removeLast();
         --m_index;
         reload();
         return false;
@@ -596,9 +631,9 @@ void Backend::saveAs()
     xfaKillFocus();
     const QFileInfo original(m_originalPath);
     const QString suffix = m_signedHere ? "-signed" : "-edited";
-    const QString suggested = m_savePath.isEmpty()
-                                  ? original.absolutePath() + "/" + original.completeBaseName() + suffix + ".pdf"
-                                  : m_savePath;
+    const QString suggested = !m_savePath.isEmpty() ? m_savePath
+                              : m_untitled          ? m_originalPath
+                                                    : original.absolutePath() + "/" + original.completeBaseName() + suffix + ".pdf";
     m_picker->savePdf("save", tr("Save PDF"), suggested);
 }
 
@@ -615,6 +650,12 @@ void Backend::writeTo(const QString &path)
     }
     m_savePath = target;
     m_savedIndex = m_index;
+    if (m_untitled) {
+        // A new document takes the name it's first saved under.
+        m_untitled = false;
+        m_originalPath = QFileInfo(target).absoluteFilePath();
+        emit documentChanged();
+    }
     emit historyChanged();
     emit saved(target);
     emit notice(tr("Saved %1").arg(QFileInfo(target).fileName()));
@@ -947,4 +988,560 @@ void Backend::addPlainSignature(const QVariantMap &params)
 void Backend::chooseSignatureImage()
 {
     m_picker->openImage("signature-image", tr("Choose a picture of your signature"));
+}
+
+// ── Creating ────────────────────────────────────────────────────────────
+
+QVariantMap Backend::tools() const
+{
+    QVariantList papers;
+    for (const QString &name : PdfTools::paperNames()) {
+        const QSizeF size = PdfTools::paperSize(name);
+        papers << QVariantMap{{"name", name}, {"width", size.width()}, {"height", size.height()}};
+    }
+    return {{"ocr", PdfTools::canRecognizeText()},
+            {"ocrLanguages", PdfTools::canRecognizeText() ? PdfTools::recognitionLanguages() : QStringList()},
+            {"compressImages", PdfTools::canCompressImages()},
+            {"print", !QStandardPaths::findExecutable("lp").isEmpty()},
+            {"papers", papers},
+            {"defaultPaper", PdfTools::defaultPaper()}};
+}
+
+void Backend::adoptCreated(const QString &path, const QString &name)
+{
+    if (!adopt(path, {}))
+        return;
+    QString folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (folder.isEmpty() || !QFileInfo(folder).isDir())
+        folder = QDir::homePath();
+    m_originalPath = QDir(folder).filePath(name);
+    m_untitled = true;
+    m_savedIndex = -1; // nothing on disk yet
+    emit documentChanged();
+    emit historyChanged();
+}
+
+void Backend::newBlank(const QString &paper, bool landscape, int pages)
+{
+    QTemporaryDir dir;
+    const QString out = dir.filePath("new.pdf");
+    const QSizeF size = PdfTools::paperSize(paper.isEmpty() ? PdfTools::defaultPaper() : paper, landscape);
+    const auto result = PdfTools::createBlank(out, size, pages);
+    if (!result.ok) {
+        emit errorOccurred(result.error);
+        return;
+    }
+    adoptCreated(out, tr("Untitled.pdf"));
+}
+
+void Backend::chooseImagesForNew(const QString &paper)
+{
+    m_newPaper = paper;
+    m_picker->openFiles("new-images", tr("Choose pictures for the new PDF"), "image");
+}
+
+void Backend::createFromImages(const QStringList &paths, const QString &paper)
+{
+    QTemporaryDir dir;
+    const QString out = dir.filePath("new.pdf");
+    setBusy(tr("Making the PDF…"));
+    const auto result = PdfTools::createFromImages(out, paths, paper);
+    setBusy({});
+    if (!result.ok) {
+        emit errorOccurred(result.error);
+        return;
+    }
+    const QString name = paths.size() == 1 ? QFileInfo(paths.first()).completeBaseName() + ".pdf" : tr("Pictures.pdf");
+    adoptCreated(out, name);
+}
+
+void Backend::chooseCombine()
+{
+    m_picker->openFiles("combine", tr("Choose the PDFs to combine, in order"), "pdf");
+}
+
+void Backend::combine(const QStringList &paths)
+{
+    QTemporaryDir dir;
+    const QString out = dir.filePath("combined.pdf");
+    setBusy(tr("Combining…"));
+    const auto result = PdfTools::combine(out, paths);
+    setBusy({});
+    if (!result.ok) {
+        emit errorOccurred(result.error);
+        return;
+    }
+    adoptCreated(out, tr("Combined.pdf"));
+}
+
+// ── Whole-file operations ───────────────────────────────────────────────
+
+bool Backend::refuseRewrite(const QString &what)
+{
+    if (!m_doc || busy())
+        return true;
+    if (refuseOnDynamicXfa())
+        return true;
+    if (hasSignedSignatures()) {
+        emit errorOccurred(tr("This document is signed. %1 rewrites the whole file, which would break the signatures; do it before signing.").arg(what));
+        return true;
+    }
+    return false;
+}
+
+bool Backend::applyFile(const std::function<PdfOps::Result(const QString &, const QString &)> &operation)
+{
+    xfaKillFocus();
+    const QString out = nextVersionPath();
+    const auto result = operation(m_versions[m_index], out);
+    if (!result.ok) {
+        QFile::remove(out);
+        emit errorOccurred(result.error);
+        return false;
+    }
+    return pushVersion(out);
+}
+
+void Backend::runInBackground(const QString &busyText, const std::function<PdfOps::Result(const QString &)> &operation,
+                              const std::function<void(const PdfOps::Result &)> &done)
+{
+    const QString out = nextVersionPath();
+    auto *watcher = new QFutureWatcher<PdfOps::Result>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, out, done] {
+        watcher->deleteLater();
+        const PdfOps::Result result = watcher->result();
+        setBusy({});
+        if (!result.ok) {
+            QFile::remove(out);
+            emit errorOccurred(result.error);
+        } else if (!pushVersion(out)) {
+            return;
+        }
+        if (done)
+            done(result);
+    });
+    setBusy(busyText);
+    watcher->setFuture(QtConcurrent::run([operation, out] { return operation(out); }));
+}
+
+void Backend::insertBlankPage(int afterPage)
+{
+    if (!m_doc || busy() || refuseOnDynamicXfa())
+        return;
+    const QSizeF size = pageSize(std::clamp(afterPage, 0, pageCount() - 1));
+    const QByteArray password = m_password;
+    applyFile([&](const QString &in, const QString &out) {
+        return PdfTools::insertBlankPage(in, out, afterPage, size, password);
+    });
+}
+
+void Backend::duplicatePage(int page)
+{
+    if (!m_doc || busy() || refuseOnDynamicXfa())
+        return;
+    const QByteArray password = m_password;
+    applyFile([&](const QString &in, const QString &out) { return PdfTools::duplicatePage(in, out, page, password); });
+}
+
+QString Backend::pageRangeError(const QString &pages) const
+{
+    QString error;
+    if (PdfTools::parsePages(pages, pageCount(), &error).isEmpty())
+        return error.isEmpty() ? tr("Give the pages, like 1-3, 5.") : error;
+    return {};
+}
+
+void Backend::chooseExtract(const QString &pages)
+{
+    if (!m_doc || refuseOnDynamicXfa())
+        return;
+    QString error;
+    m_extractPages = PdfTools::parsePages(pages, pageCount(), &error);
+    if (m_extractPages.isEmpty()) {
+        emit errorOccurred(error);
+        return;
+    }
+    const QFileInfo original(m_originalPath);
+    const QString first = QString::number(m_extractPages.first() + 1), last = QString::number(m_extractPages.last() + 1);
+    const QString range = first == last ? tr("page %1").arg(first) : tr("pages %1-%2").arg(first, last);
+    m_picker->savePdf("extract", tr("Save the extracted pages"),
+                      original.absolutePath() + "/" + original.completeBaseName() + " (" + range + ").pdf");
+}
+
+void Backend::writeExtract(const QString &path)
+{
+    QString target = path;
+    if (!target.endsWith(".pdf", Qt::CaseInsensitive))
+        target += ".pdf";
+    QTemporaryDir dir;
+    const QString temp = dir.filePath("extract.pdf");
+    auto result = PdfTools::extractPages(m_versions.value(m_index), temp, m_extractPages, m_password);
+    if (result.ok)
+        result = PdfOps::atomicCopy(temp, target);
+    if (!result.ok) {
+        emit errorOccurred(result.error);
+        return;
+    }
+    emit notice(tr("Saved %n page(s) to %1", nullptr, int(m_extractPages.size())).arg(QFileInfo(target).fileName()));
+}
+
+void Backend::chooseSplit(int every)
+{
+    if (!m_doc || refuseOnDynamicXfa())
+        return;
+    m_splitEvery = std::max(1, every);
+    m_picker->chooseFolder("split", tr("Choose the folder for the split PDFs"));
+}
+
+void Backend::writeSplit(const QString &folder)
+{
+    QStringList written;
+    setBusy(tr("Splitting…"));
+    const auto result = PdfTools::split(m_versions.value(m_index), folder, QFileInfo(m_originalPath).completeBaseName(),
+                                        m_splitEvery, m_password, &written);
+    setBusy({});
+    if (!result.ok) {
+        emit errorOccurred(result.error);
+        return;
+    }
+    emit notice(tr("Split into %n file(s) in %1", nullptr, int(written.size())).arg(folder));
+}
+
+void Backend::addShape(int page, const QString &kind, const QPointF &from, const QPointF &to, const QString &color,
+                       double width)
+{
+    if (m_doc && !refuseOnDynamicXfa())
+        apply(PdfOps::addShape(m_doc.get(), page, kind, from, to, color, width));
+}
+
+void Backend::addWatermark(const QVariantMap &params)
+{
+    if (refuseRewrite(tr("A watermark")))
+        return;
+    PdfTools::Watermark mark;
+    mark.text = params.value("text").toString();
+    mark.color = params.value("color", mark.color).toString();
+    mark.opacity = params.value("opacity", mark.opacity).toDouble();
+    mark.fontSize = params.value("fontSize", 0).toDouble();
+    mark.angle = params.value("angle", mark.angle).toDouble();
+    mark.behind = params.value("behind").toBool();
+    QString error;
+    const QString pages = params.value("pages").toString();
+    mark.pages = pages.trimmed().isEmpty() ? QList<int>() : PdfTools::parsePages(pages, pageCount(), &error);
+    if (!error.isEmpty()) {
+        emit errorOccurred(error);
+        return;
+    }
+    const QByteArray password = m_password;
+    applyFile([&](const QString &in, const QString &out) { return PdfTools::watermark(in, out, mark, password); });
+}
+
+static PdfTools::HeaderFooter headerFooterFrom(const QVariantMap &params)
+{
+    PdfTools::HeaderFooter spec;
+    spec.topLeft = params.value("topLeft").toString();
+    spec.topCenter = params.value("topCenter").toString();
+    spec.topRight = params.value("topRight").toString();
+    spec.bottomLeft = params.value("bottomLeft").toString();
+    spec.bottomCenter = params.value("bottomCenter").toString();
+    spec.bottomRight = params.value("bottomRight").toString();
+    spec.fontSize = params.value("fontSize", spec.fontSize).toDouble();
+    spec.color = params.value("color", spec.color).toString();
+    spec.margin = params.value("margin", spec.margin).toDouble();
+    spec.startNumber = params.value("startNumber", spec.startNumber).toInt();
+    spec.batesPrefix = params.value("batesPrefix").toString();
+    spec.batesSuffix = params.value("batesSuffix").toString();
+    spec.batesStart = params.value("batesStart", spec.batesStart).toInt();
+    spec.batesDigits = params.value("batesDigits", spec.batesDigits).toInt();
+    return spec;
+}
+
+QString Backend::previewSlot(const QVariantMap &params, const QString &slot) const
+{
+    PdfTools::HeaderFooter spec = headerFooterFrom(params);
+    spec.fileName = QFileInfo(m_originalPath).fileName();
+    return PdfTools::expandSlot(slot, spec, 0, 0, pageCount());
+}
+
+void Backend::addHeaderFooter(const QVariantMap &params)
+{
+    if (refuseRewrite(tr("A header or footer")))
+        return;
+    PdfTools::HeaderFooter spec = headerFooterFrom(params);
+    spec.fileName = QFileInfo(m_originalPath).fileName();
+    QString error;
+    const QString pages = params.value("pages").toString();
+    spec.pages = pages.trimmed().isEmpty() ? QList<int>() : PdfTools::parsePages(pages, pageCount(), &error);
+    if (!error.isEmpty()) {
+        emit errorOccurred(error);
+        return;
+    }
+    const QByteArray password = m_password;
+    applyFile([&](const QString &in, const QString &out) { return PdfTools::headerFooter(in, out, spec, password); });
+}
+
+void Backend::flatten()
+{
+    if (refuseRewrite(tr("Flattening")))
+        return;
+    const QByteArray password = m_password;
+    if (applyFile([&](const QString &in, const QString &out) { return PdfTools::flatten(in, out, password); }))
+        emit notice(tr("Flattened: comments and filled fields are now part of the pages."));
+}
+
+void Backend::recognizeText(const QString &language)
+{
+    if (refuseRewrite(tr("Recognizing text")))
+        return;
+    xfaKillFocus();
+    const QString in = m_versions[m_index];
+    const QByteArray password = m_password;
+    QPointer<Backend> self(this);
+    auto recognized = std::make_shared<int>(0);
+    runInBackground(
+        tr("Recognizing text…"),
+        [=](const QString &out) {
+            return PdfTools::recognizeText(
+                in, out, password, language,
+                [self](int done, int total) {
+                    QMetaObject::invokeMethod(self, [self, done, total] {
+                        if (self && self->busy())
+                            self->setBusy(tr("Recognizing text: page %1 of %2…").arg(done + 1 > total ? total : done + 1).arg(total));
+                    });
+                },
+                recognized.get());
+        },
+        [this, recognized](const PdfOps::Result &result) {
+            if (result.ok)
+                emit notice(tr("Recognized the text of %n page(s). It can be searched, selected, and copied now.", nullptr, *recognized));
+        });
+}
+
+void Backend::compress(bool images)
+{
+    if (refuseRewrite(tr("Reducing the size")))
+        return;
+    xfaKillFocus();
+    const QString in = m_versions[m_index];
+    const QByteArray password = m_password;
+    const qint64 before = QFileInfo(in).size();
+    runInBackground(
+        tr("Reducing the file size…"), [=](const QString &out) { return PdfTools::compress(in, out, password, images); },
+        [this, before](const PdfOps::Result &result) {
+            if (!result.ok)
+                return;
+            const qint64 after = QFileInfo(m_versions[m_index]).size();
+            const QLocale locale;
+            if (after >= before)
+                emit notice(tr("This PDF is already as small as YuzuPDF can make it (%1).").arg(locale.formattedDataSize(before)));
+            else
+                emit notice(tr("Reduced from %1 to %2.").arg(locale.formattedDataSize(before), locale.formattedDataSize(after)));
+        });
+}
+
+void Backend::protect(const QVariantMap &params)
+{
+    if (refuseRewrite(tr("Protecting")))
+        return;
+    PdfTools::Protection protection;
+    protection.openPassword = params.value("openPassword").toString().toUtf8();
+    protection.permissionsPassword = params.value("permissionsPassword").toString().toUtf8();
+    protection.print = params.value("print", true).toBool();
+    protection.copy = params.value("copy", true).toBool();
+    protection.edit = params.value("edit", true).toBool();
+    protection.annotate = params.value("annotate", true).toBool();
+    xfaKillFocus();
+    const QString out = nextVersionPath();
+    const auto result = PdfTools::protect(m_versions[m_index], out, protection, m_password);
+    if (!result.ok) {
+        QFile::remove(out);
+        emit errorOccurred(result.error);
+        return;
+    }
+    // From here on the document opens with its new password; going back
+    // goes back to the old one.
+    const QByteArray next = protection.openPassword;
+    if (pushVersion(out, &next))
+        emit notice(protection.openPassword.isEmpty()
+                        ? tr("Restrictions set. Save to keep them.")
+                        : tr("Password set. Save to keep it; the saved PDF asks for it when it opens."));
+}
+
+void Backend::unprotect()
+{
+    if (refuseRewrite(tr("Removing the password")))
+        return;
+    if (!m_doc->isEncrypted()) {
+        emit notice(tr("This PDF has no password or restrictions."));
+        return;
+    }
+    xfaKillFocus();
+    const QString out = nextVersionPath();
+    const auto result = PdfTools::unprotect(m_versions[m_index], out, m_password);
+    if (!result.ok) {
+        QFile::remove(out);
+        emit errorOccurred(result.error);
+        return;
+    }
+    const QByteArray none;
+    if (pushVersion(out, &none))
+        emit notice(tr("Password and restrictions removed. Save to keep the change."));
+}
+
+QVariantMap Backend::properties() const
+{
+    if (!m_doc)
+        return {};
+    QVariantMap map = PdfTools::properties(m_doc.get(), m_versions.value(m_index)).toVariantMap();
+    map["file"] = m_originalPath;
+    map["xfa"] = xfaKind();
+    map["signed"] = hasSignedSignatures();
+    return map;
+}
+
+void Backend::setProperties(const QVariantMap &values)
+{
+    if (!m_doc || busy() || refuseOnDynamicXfa())
+        return;
+    QJsonObject changed;
+    const QVariantMap now = properties();
+    for (const char *key : {"title", "author", "subject", "keywords"})
+        if (values.contains(key) && values.value(key).toString() != now.value(key).toString())
+            changed[key] = values.value(key).toString();
+    if (changed.isEmpty())
+        return;
+    apply(PdfTools::setProperties(m_doc.get(), changed));
+}
+
+void Backend::chooseExportText()
+{
+    if (!m_doc || refuseOnDynamicXfa())
+        return;
+    const QFileInfo original(m_originalPath);
+    m_picker->saveFile("export-text", tr("Export the text"), original.absolutePath() + "/" + original.completeBaseName() + ".txt",
+                       tr("Text files"), {"*.txt"});
+}
+
+void Backend::writeText(const QString &path)
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        emit errorOccurred(tr("%1 can't be written: %2").arg(path, file.errorString()));
+        return;
+    }
+    const QString text = PdfTools::text(m_doc.get());
+    file.write(text.toUtf8());
+    if (!file.commit()) {
+        emit errorOccurred(tr("%1 can't be written: %2").arg(path, file.errorString()));
+        return;
+    }
+    if (text.trimmed().remove('\f').trimmed().isEmpty())
+        emit notice(tr("Saved %1, but this PDF has no text; recognize its text first (Edit, then Recognize text).").arg(QFileInfo(path).fileName()));
+    else
+        emit notice(tr("Saved %1").arg(QFileInfo(path).fileName()));
+}
+
+void Backend::chooseExportImages(int dpi)
+{
+    if (!m_doc || refuseOnDynamicXfa())
+        return;
+    m_exportDpi = dpi;
+    m_picker->chooseFolder("export-images", tr("Choose the folder for the page pictures"));
+}
+
+void Backend::writeImages(const QString &folder)
+{
+    QStringList written;
+    setBusy(tr("Saving the pages as pictures…"));
+    const auto result = PdfTools::exportImages(m_doc.get(), folder, QFileInfo(m_originalPath).completeBaseName(),
+                                               m_exportDpi, {}, &written);
+    setBusy({});
+    if (!result.ok) {
+        emit errorOccurred(result.error);
+        return;
+    }
+    emit notice(tr("Saved %n picture(s) in %1", nullptr, int(written.size())).arg(folder));
+}
+
+QVariantList Backend::printers() const
+{
+    QVariantList list;
+    for (const auto &p : PdfTools::printers())
+        list << QVariantMap{{"name", p.name}, {"default", p.isDefault}};
+    return list;
+}
+
+void Backend::print(const QVariantMap &params)
+{
+    if (!m_doc || busy())
+        return;
+    xfaKillFocus();
+    const QString pages = params.value("pages").toString();
+    if (!pages.trimmed().isEmpty() && pages.trimmed().toLower() != "all") {
+        const QString error = pageRangeError(pages);
+        if (!error.isEmpty()) {
+            emit errorOccurred(error);
+            return;
+        }
+    }
+    // The printing system can't open a password-protected file, so it gets
+    // an unlocked copy, kept only until the job is queued.
+    QString path = m_versions[m_index];
+    QTemporaryDir dir;
+    if (m_doc->isEncrypted()) {
+        const QString open = dir.filePath("print.pdf");
+        const auto result = PdfTools::unprotect(path, open, m_password);
+        if (!result.ok) {
+            emit errorOccurred(result.error);
+            return;
+        }
+        path = open;
+    }
+    // A dynamic XFA form prints as PDFium lays it out.
+    if (dynamicXfa() && m_engine) {
+        QString error;
+        const QString laidOut = dir.filePath("form.pdf");
+        if (m_engine->save(laidOut, false, &error))
+            path = laidOut;
+    }
+    setBusy(tr("Sending to the printer…"));
+    const auto result = PdfTools::print(path, params.value("printer").toString(), params.value("copies", 1).toInt(), pages,
+                                        params.value("twoSided").toBool());
+    setBusy({});
+    if (!result.ok) {
+        emit errorOccurred(result.error);
+        return;
+    }
+    emit notice(tr("Sent to %1.").arg(params.value("printer").toString().isEmpty() ? tr("the printer") : params.value("printer").toString()));
+}
+
+// ── Clearing signatures ─────────────────────────────────────────────────
+
+void Backend::clearSignature(const QString &field, bool removeField)
+{
+    if (!m_doc || busy() || field.isEmpty())
+        return;
+    const QByteArray password = m_password;
+    int cleared = 0;
+    if (!applyFile([&](const QString &in, const QString &out) {
+            return clearSignatures(in, out, password, {field}, removeField, &cleared);
+        }))
+        return;
+    m_signedHere = false;
+    emit notice(removeField ? tr("Signature field removed. Save to keep the change.")
+                            : tr("Signature cleared; the field can be signed again. Save to keep the change."));
+}
+
+void Backend::clearAllSignatures(bool removeFields)
+{
+    if (!m_doc || busy())
+        return;
+    const QByteArray password = m_password;
+    int cleared = 0;
+    if (!applyFile([&](const QString &in, const QString &out) {
+            return clearSignatures(in, out, password, {}, removeFields, &cleared);
+        }))
+        return;
+    m_signedHere = false;
+    emit notice(tr("Cleared %n signature(s). Save to keep the change.", nullptr, cleared));
 }
