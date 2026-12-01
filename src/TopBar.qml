@@ -80,12 +80,13 @@ Rectangle {
                 onTriggered: updateDialog.open()
             }
             YuzuMenuItem { text: qsTr("Keyboard shortcuts"); shortcut: "?"; onTriggered: win.helpVisible = true }
+            YuzuMenuItem { text: qsTr("About YuzuPDF"); onTriggered: aboutDialog.open() }
             MenuSeparator {}
             YuzuMenuItem { text: qsTr("Exit"); shortcut: "Q"; onTriggered: win.requestQuit() }
         }
 
         Label {
-            visible: !bar.tight
+            visible: !bar.tight && backend.loaded
             Layout.maximumWidth: bar.compact ? 140 : 240
             elide: Text.ElideMiddle
             text: backend.fileName
@@ -101,22 +102,25 @@ Rectangle {
             HoverHandler { id: dirtyHover }
         }
 
-        Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 24; Layout.leftMargin: 6; color: "#2e2e34" }
+        Rectangle { visible: backend.loaded; Layout.preferredWidth: 1; Layout.preferredHeight: 24; Layout.leftMargin: 6; color: "#2e2e34" }
 
         OptionsBar {
             id: options
+            visible: backend.loaded
             Layout.fillWidth: true
             Layout.fillHeight: true
         }
+        Item { visible: !backend.loaded; Layout.fillWidth: true }
 
         Label {
+            visible: backend.loaded
             color: "#9a9aa2"
             font.pixelSize: 13
             text: bar.compact ? qsTr("%1/%2").arg(win.currentPage + 1).arg(backend.pageCount)
                               : qsTr("Page %1 of %2").arg(win.currentPage + 1).arg(backend.pageCount)
         }
         Label {
-            visible: !bar.compact
+            visible: !bar.compact && backend.loaded
             color: "#9a9aa2"
             font.pixelSize: 13
             Layout.leftMargin: 6

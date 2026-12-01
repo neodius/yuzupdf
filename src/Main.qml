@@ -132,6 +132,7 @@ ApplicationWindow {
                                       || discardDialog.visible || helpVisible || newDialog.visible || watermarkDialog.visible
                                       || headerFooterDialog.visible || protectDialog.visible || propertiesDialog.visible
                                       || printDialog.visible || pagesDialog.visible || clearSignaturesDialog.visible
+                                      || aboutDialog.visible
     // Single-key shortcuts stand down while the user is typing.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem !== undefined
                                    && (("cursorPosition" in activeFocusItem)
@@ -355,10 +356,11 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
+            // Always there, so the yuzu menu (About, Update, Exit) is
+            // reachable from the start page too.
             TopBar {
                 id: topBar
                 Layout.fillWidth: true
-                visible: backend.loaded
             }
 
             Rectangle {
@@ -407,12 +409,14 @@ ApplicationWindow {
                     Layout.preferredWidth: Math.min(320, win.width * 0.36)
                     visible: backend.loaded && win.signaturesVisible
                 }
-            }
-        }
 
-        EmptyState {
-            anchors.fill: parent
-            visible: !backend.loaded
+                // The start page, where the document goes.
+                EmptyState {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: !backend.loaded
+                }
+            }
         }
 
         DropArea {
@@ -448,6 +452,8 @@ ApplicationWindow {
     SignatureSetupDialog { id: lookSetup }
 
     UpdateDialog { id: updateDialog }
+
+    AboutDialog { id: aboutDialog }
 
     Connections {
         target: backend.looks

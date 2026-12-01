@@ -3,7 +3,9 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-Item {
+// The start page, in the window's working area under the top bar.
+Rectangle {
+    color: "#1b1b1f"
     ColumnLayout {
         anchors.centerIn: parent
         spacing: 14
@@ -20,7 +22,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             color: "#9a9aa2"
-            text: qsTr("Create, view, fill, annotate, organize, and sign PDFs with your CAC or PIV card.")
+            text: qsTr("Create, view, fill, edit, and digitally sign PDFs.")
         }
         RowLayout {
             Layout.alignment: Qt.AlignHCenter

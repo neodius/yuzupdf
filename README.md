@@ -2,8 +2,8 @@
 
 ![A DD Form 2875 signed in block 11 with YuzuPDF](docs/screenshot.png)
 
-Create, view, fill, annotate, organize, and sign PDFs with your CAC or PIV
-card, on Linux.
+Create, view, fill, edit, and digitally sign PDFs, on Linux, with your CAC
+or PIV card.
 
 YuzuPDF makes new PDFs (blank, from pictures, or several PDFs combined),
 opens any PDF that Poppler can (PDF 1.0 through 2.0, encrypted, PDF/A,
@@ -159,7 +159,8 @@ names). Picking one shows its options along the top: highlight, underline,
 or strikeout and their colors; note, ink, and text colors, ink width, and
 text size; signing; page operations; the Edit tools; find and zoom. The yuzu
 at the top left is the menu: Back and Forward (undo and redo), New, Open,
-Combine, Save, Save As, Print, Export, Protect, Properties, Update, and Exit.
+Combine, Save, Save As, Print, Export, Protect, Properties, Update, About,
+and Exit. It's there on the start page too.
 
 ## Shortcuts
 
