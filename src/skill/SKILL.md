@@ -23,6 +23,8 @@ yuzupdf extract IN OUT --pages 1-3,5      # z is the last page
 yuzupdf split IN FOLDER [--every N]
 yuzupdf watermark IN OUT --text DRAFT [--opacity 0.25] [--angle 45] [--color #E5484D] [--behind] [--pages ...]
 yuzupdf stamp IN OUT --bottom-center "Page {page} of {pages}" [--top-right "{bates}" --bates-prefix ABC --bates-start 1]
+yuzupdf marks FILE --json              # watermark, header/footer, Bates numbers on it, with their settings
+yuzupdf unmark IN OUT [--kind watermark|headerFooter|bates]   # take them off (all without --kind)
 yuzupdf compress IN OUT [--images]       # --images resamples pictures (needs Ghostscript)
 yuzupdf flatten IN OUT                   # comments and fields become part of the page
 yuzupdf ocr IN OUT [--lang eng]          # searchable text for scans (needs Tesseract)

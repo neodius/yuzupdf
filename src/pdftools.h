@@ -71,12 +71,16 @@ struct Watermark {
     bool behind = false; // under the page's content instead of over it
     QList<int> pages;    // empty: every page
 };
+// Fails with code "hidden" when behind is set and the page's own content
+// (an opaque background, say) would cover the watermark completely.
 Result watermark(const QString &in, const QString &out, const Watermark &mark, const QByteArray &password);
+QJsonObject watermarkSettings(const Watermark &mark);
 
 // Six slots of text around the margins. In each, {page} is the page number
 // (counting from startNumber), {pages} the page count, {date} today,
 // {file} the file name, and {bates} the Bates number.
 struct HeaderFooter {
+    QString kind = "headerFooter"; // or "bates": kept apart, as Acrobat does
     QString topLeft, topCenter, topRight, bottomLeft, bottomCenter, bottomRight;
     double fontSize = 10;
     QString color = "#000000";
@@ -92,6 +96,21 @@ struct HeaderFooter {
 // The text a slot gets on the nth marked page (zero-based) of `count`.
 QString expandSlot(const QString &slot, const HeaderFooter &spec, int pageIndex, int nth, int count);
 Result headerFooter(const QString &in, const QString &out, const HeaderFooter &spec, const QByteArray &password);
+QJsonObject headerFooterSettings(const HeaderFooter &spec);
+
+// Every mark drawn by watermark() and headerFooter() is tagged in the file
+// with its kind (watermark, headerFooter, bates) and the settings it was
+// made with, so it can be found, edited, and removed later without
+// touching the rest of the page.
+struct Mark {
+    QString kind;
+    QJsonObject settings; // as the *Settings functions give them
+    int pages = 0;        // how many pages carry it
+};
+QList<Mark> marks(const QString &path, const QByteArray &password);
+// Removes the marks of a kind (every kind when empty) from every page.
+Result removeMarks(const QString &in, const QString &out, const QByteArray &password, const QString &kind,
+                   int *removed = nullptr);
 
 // ── Security ────────────────────────────────────────────────────────────
 

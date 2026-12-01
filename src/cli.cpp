@@ -34,7 +34,7 @@ namespace {
 
 const QStringList commands{"info", "verify", "fill", "certs", "sign", "pages", "skill", "update-check", "help", "--help", "-h",
                            "--version", "new", "combine", "images", "extract", "split", "watermark", "stamp", "protect",
-                           "unprotect", "compress", "flatten", "ocr", "props", "text", "unsign"};
+                           "marks", "unmark", "unprotect", "compress", "flatten", "ocr", "props", "text", "unsign"};
 
 struct Args {
     QStringList positional;
@@ -52,7 +52,7 @@ const QSet<QString> valued{"--field", "--page", "--rect", "--cert", "--reason", 
                            "--angle", "--font-size", "--top-left", "--top-center", "--top-right", "--bottom-left",
                            "--bottom-center", "--bottom-right", "--margin", "--start", "--bates-prefix",
                            "--bates-suffix", "--bates-start", "--bates-digits", "--every", "--lang", "--title",
-                           "--author", "--subject", "--keywords", "--dpi"};
+                           "--author", "--subject", "--keywords", "--dpi", "--kind"};
 
 Args parse(const QStringList &raw)
 {
@@ -146,7 +146,11 @@ QString usage()
         "  yuzupdf stamp IN OUT [--top-left|--top-center|--top-right|--bottom-left|--bottom-center|--bottom-right TEXT]\n"
         "                     [--font-size 10] [--margin 36] [--start 1] [--bates-prefix P] [--bates-start N]\n"
         "                     [--bates-digits 6] [--pages 2-z]\n"
+        "                     [--bates]   (kept apart from the header and footer, as Acrobat does)\n"
         "                     TEXT takes {page} {pages} {date} {file} {bates}\n"
+        "                     a watermark, header and footer, or Bates numbers replaces the one there\n"
+        "  yuzupdf marks FILE                  the watermark, header and footer, and Bates numbers on it\n"
+        "  yuzupdf unmark IN OUT [--kind watermark|headerFooter|bates]   remove them (all without --kind)\n"
         "Document:\n"
         "  yuzupdf protect IN OUT --passwords-stdin [--no-print] [--no-copy] [--no-edit] [--no-annotate]\n"
         "                     stdin: the password to open (may be empty), then one to lift restrictions\n"
@@ -416,6 +420,46 @@ int splitFile(const Args &args)
     return succeed(args, {{"files", QJsonArray::fromStringList(written)}}, written.join('\n'));
 }
 
+// A mark of a kind already there is taken off before the new one goes on.
+PdfOps::Result replacingMark(const QString &in, const QString &out, const QByteArray &password, const QString &kind,
+                             const std::function<PdfOps::Result(const QString &, const QString &)> &add)
+{
+    bool there = false;
+    for (const auto &m : PdfTools::marks(in, password))
+        there = there || m.kind == kind;
+    if (!there)
+        return add(in, out);
+    QTemporaryDir dir;
+    const QString cleared = dir.filePath("cleared.pdf");
+    auto result = PdfTools::removeMarks(in, cleared, password, kind);
+    return result.ok ? add(cleared, out) : result;
+}
+
+int marksOf(const Args &args)
+{
+    if (args.positional.size() < 2)
+        return fail(args, "usage: yuzupdf marks FILE");
+    QJsonArray list;
+    QString text;
+    for (const auto &m : PdfTools::marks(args.positional[1], documentPassword(args))) {
+        list.append(QJsonObject{{"kind", m.kind}, {"pages", m.pages}, {"settings", m.settings}});
+        text += QString("%1 on %2 page(s): %3\n").arg(m.kind).arg(m.pages)
+                    .arg(QString::fromUtf8(QJsonDocument(m.settings).toJson(QJsonDocument::Compact)));
+    }
+    return succeed(args, {{"marks", list}}, text.isEmpty() ? QString("No watermark, header and footer, or Bates numbers.") : text);
+}
+
+int unmark(const Args &args)
+{
+    if (args.positional.size() < 3)
+        return fail(args, "usage: yuzupdf unmark IN OUT [--kind watermark|headerFooter|bates]");
+    const QByteArray password = documentPassword(args);
+    int removed = 0;
+    return writeVia(args, args.positional[2], [&](const QString &temp) {
+        return PdfTools::removeMarks(args.positional[1], temp, password, args.option("--kind"), &removed);
+    }, [&] { return QJsonObject{{"pages", removed}}; });
+}
+
 int watermark(const Args &args)
 {
     if (args.positional.size() < 3 || !args.options.contains("--text"))
@@ -432,8 +476,10 @@ int watermark(const Args &args)
     mark.pages = pagesOption(args, args.positional[1], password, &error);
     if (!error.isEmpty())
         return fail(args, error);
-    return writeVia(args, args.positional[2],
-                    [&](const QString &temp) { return PdfTools::watermark(args.positional[1], temp, mark, password); });
+    return writeVia(args, args.positional[2], [&](const QString &temp) {
+        return replacingMark(args.positional[1], temp, password, "watermark",
+                             [&](const QString &from, const QString &to) { return PdfTools::watermark(from, to, mark, password); });
+    });
 }
 
 int stamp(const Args &args)
@@ -457,12 +503,15 @@ int stamp(const Args &args)
     spec.batesStart = args.options.value("--bates-start", "1").toInt();
     spec.batesDigits = args.options.value("--bates-digits", "6").toInt();
     spec.fileName = QFileInfo(args.positional[1]).fileName();
+    spec.kind = args.has("--bates") ? "bates" : "headerFooter";
     QString error;
     spec.pages = pagesOption(args, args.positional[1], password, &error);
     if (!error.isEmpty())
         return fail(args, error);
-    return writeVia(args, args.positional[2],
-                    [&](const QString &temp) { return PdfTools::headerFooter(args.positional[1], temp, spec, password); });
+    return writeVia(args, args.positional[2], [&](const QString &temp) {
+        return replacingMark(args.positional[1], temp, password, spec.kind,
+                             [&](const QString &from, const QString &to) { return PdfTools::headerFooter(from, to, spec, password); });
+    });
 }
 
 int protect(const Args &args)
@@ -841,6 +890,8 @@ int run(const QStringList &raw)
     if (command == "stamp") return stamp(args);
     if (command == "protect") return protect(args);
     if (command == "unprotect") return unprotect(args);
+    if (command == "marks") return marksOf(args);
+    if (command == "unmark") return unmark(args);
     if (command == "compress") return compress(args);
     if (command == "flatten") return flatten(args);
     if (command == "ocr") return ocr(args);

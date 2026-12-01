@@ -122,7 +122,7 @@ QString annotationType(Poppler::Annotation::SubType type)
 
 } // namespace
 
-Result runQpdf(QStringList args, const QByteArray &password)
+Result runQpdf(QStringList args, const QByteArray &password, QByteArray *output)
 {
     const QString qpdf = qpdfPath();
     if (qpdf.isEmpty())
@@ -139,7 +139,15 @@ Result runQpdf(QStringList args, const QByteArray &password)
     if (!password.isEmpty())
         process.write(password + "\n");
     process.closeWriteChannel();
-    process.waitForFinished(120000);
+    QByteArray printed;
+    // Read as it comes, so a large JSON can't fill the pipe and stall qpdf.
+    while (process.state() != QProcess::NotRunning) {
+        process.waitForReadyRead(120000);
+        printed += process.readAllStandardOutput();
+    }
+    printed += process.readAllStandardOutput();
+    if (output)
+        *output = printed;
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
         const QString detail = QString::fromUtf8(process.readAllStandardError()).trimmed();
         return Result::failure(QObject::tr("qpdf failed: %1").arg(detail.isEmpty() ? QObject::tr("unknown error") : detail));

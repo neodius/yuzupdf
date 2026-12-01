@@ -152,6 +152,11 @@ public:
     // batesPrefix, batesSuffix, batesStart, batesDigits, pages.
     Q_INVOKABLE void addHeaderFooter(const QVariantMap &params);
     Q_INVOKABLE QString previewSlot(const QVariantMap &params, const QString &slot) const;
+    // The watermark, header and footer, and Bates numbers already on the
+    // document: {kind, settings, pages}. Adding one of a kind replaces the
+    // one there; removeMarks takes a kind away.
+    Q_INVOKABLE QVariantList marks() const;
+    Q_INVOKABLE void removeMarks(const QString &kind);
     Q_INVOKABLE void flatten();
     Q_INVOKABLE void recognizeText(const QString &language);
     Q_INVOKABLE void compress(bool images);
@@ -225,6 +230,9 @@ private:
     // rewrites the whole file: dynamic XFA, or signed (it would break the
     // signatures).
     bool refuseRewrite(const QString &what);
+    bool hasMark(const QString &kind) const;
+    static PdfOps::Result replaceMark(const QString &in, const QString &out, const QByteArray &password, const QString &kind,
+                                      const std::function<PdfOps::Result(const QString &, const QString &)> &add);
     void writeExtract(const QString &path);
     void writeSplit(const QString &folder);
     void writeText(const QString &path);

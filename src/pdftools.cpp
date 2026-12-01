@@ -5,6 +5,10 @@
 #include <QFileInfo>
 #include <QFontMetricsF>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QSet>
 #include <QtMath>
 #include <QImageReader>
 #include <QLocale>
@@ -106,7 +110,11 @@ Result writePages(const QString &out, const QList<QSizeF> &sizes,
 // Paints onto the given pages (every page when empty): the marks are drawn
 // into a PDF of the same page sizes, which qpdf lays over (or under) the
 // document's own pages, upright however each page is rotated.
+Result tagMarks(const QString &before, const QString &stamped, const QString &out, const QByteArray &password,
+                const QList<int> &pages, bool behind, const QString &kind, const QJsonObject &settings);
+
 Result stampPages(const QString &in, const QString &out, const QByteArray &password, QList<int> pages, bool behind,
+                  const QString &kind, const QJsonObject &settings,
                   const std::function<void(QPainter &, const QSizeF &, int pageIndex, int nth, int count)> &draw)
 {
     QString error;
@@ -134,8 +142,160 @@ Result stampPages(const QString &in, const QString &out, const QByteArray &passw
     });
     if (!result.ok)
         return result;
-    return PdfOps::runQpdf({in, behind ? "--underlay" : "--overlay", layer, "--to=" + oneBased(pages), "--", out},
-                           password);
+    const QString stamped = dir.filePath("stamped.pdf");
+    result = PdfOps::runQpdf({in, behind ? "--underlay" : "--overlay", layer, "--to=" + oneBased(pages), "--", stamped},
+                             password);
+    if (!result.ok)
+        return result;
+    return tagMarks(in, stamped, out, password, pages, behind, kind, settings);
+}
+
+// ── qpdf's JSON ─────────────────────────────────────────────────────────
+//
+// qpdf lays each mark onto a page as a form XObject of its own (and may
+// wrap the page's original content in another). The mark's XObject gets
+// /YuzuPDFMark (its kind) and /YuzuPDFSettings (its settings as JSON), so
+// it can be found again; removing it takes its "q ... /FxN Do Q" out of the
+// page content and the name out of the page's resources.
+
+struct QpdfDoc {
+    QJsonObject header;
+    QJsonObject objects; // "obj:12 0 R" -> {"value": ...} or {"stream": {"dict", "data"}}
+    QJsonArray pages;    // {"object": "3 0 R", "contents": ["4 0 R"]}
+};
+
+Result readQpdf(const QString &path, const QByteArray &password, const QStringList &extra, QpdfDoc *doc)
+{
+    QByteArray printed;
+    auto result = PdfOps::runQpdf(QStringList{"--json=2", "--json-key=qpdf", "--json-key=pages"} + extra + QStringList{path},
+                                  password, &printed);
+    if (!result.ok)
+        return result;
+    const QJsonObject json = QJsonDocument::fromJson(printed).object();
+    const QJsonArray qpdf = json.value("qpdf").toArray();
+    doc->header = qpdf.at(0).toObject();
+    doc->objects = qpdf.at(1).toObject();
+    doc->pages = json.value("pages").toArray();
+    if (doc->header.isEmpty())
+        return Result::failure(QObject::tr("qpdf couldn't read %1.").arg(QFileInfo(path).fileName()));
+    return {};
+}
+
+// Just these objects, with their stream data decoded.
+Result readStreams(const QString &path, const QByteArray &password, const QStringList &refs, QpdfDoc *doc)
+{
+    QStringList args{"--json-stream-data=inline", "--decode-level=generalized"};
+    for (const QString &ref : refs)
+        args << "--json-object=" + ref.section(' ', 0, 0);
+    return readQpdf(path, password, args, doc);
+}
+
+Result writeQpdf(const QString &in, const QString &out, const QByteArray &password, const QJsonObject &header,
+                 const QJsonObject &updates)
+{
+    QTemporaryDir dir;
+    QFile file(dir.filePath("update.json"));
+    if (!file.open(QIODevice::WriteOnly))
+        return Result::failure(QObject::tr("A working folder could not be made."));
+    file.write(QJsonDocument(QJsonObject{{"qpdf", QJsonArray{header, updates}}}).toJson(QJsonDocument::Compact));
+    file.close();
+    return PdfOps::runQpdf({in, "--update-from-json=" + file.fileName(), out}, password);
+}
+
+bool isRef(const QJsonValue &v)
+{
+    static const QRegularExpression ref(R"(^\d+ \d+ R$)");
+    return v.isString() && ref.match(v.toString()).hasMatch();
+}
+
+QJsonValue resolve(const QJsonObject &objects, const QJsonValue &v)
+{
+    if (!isRef(v))
+        return v;
+    const QJsonObject o = objects.value("obj:" + v.toString()).toObject();
+    return o.contains("stream") ? o.value("stream").toObject().value("dict") : o.value("value");
+}
+
+// The page's XObjects, name -> reference, following inherited resources.
+QHash<QString, QString> xobjects(const QJsonObject &objects, const QString &pageRef)
+{
+    QHash<QString, QString> names;
+    QJsonObject node = resolve(objects, pageRef).toObject();
+    for (int depth = 0; depth < 32 && !node.isEmpty(); ++depth) {
+        if (node.contains("/Resources")) {
+            const QJsonObject xobj = resolve(objects, resolve(objects, node.value("/Resources")).toObject().value("/XObject")).toObject();
+            for (auto it = xobj.begin(); it != xobj.end(); ++it)
+                names.insert(it.key(), it.value().toString());
+            break;
+        }
+        node = resolve(objects, node.value("/Parent")).toObject();
+    }
+    return names;
+}
+
+QStringList contentsOf(const QJsonObject &page)
+{
+    QStringList refs;
+    for (const QJsonValue &v : page.value("contents").toArray())
+        refs << v.toString();
+    return refs;
+}
+
+QByteArray streamData(const QJsonObject &objects, const QString &ref)
+{
+    return QByteArray::fromBase64(
+        objects.value("obj:" + ref).toObject().value("stream").toObject().value("data").toString().toLatin1());
+}
+
+// The XObject names drawn by a content stream, in order.
+QStringList drawn(const QByteArray &content)
+{
+    static const QRegularExpression doOp(R"((/[^\s/\[\]()<>{}%]+)\s+Do\b)");
+    QStringList names;
+    for (auto it = doOp.globalMatch(QString::fromLatin1(content)); it.hasNext();)
+        names << it.next().captured(1);
+    return names;
+}
+
+Result tagMarks(const QString &before, const QString &stamped, const QString &out, const QByteArray &password,
+                const QList<int> &pages, bool behind, const QString &kind, const QJsonObject &settings)
+{
+    QpdfDoc now, content;
+    Q_UNUSED(before)
+    auto result = readQpdf(stamped, password, {}, &now);
+    if (!result.ok)
+        return result;
+    QStringList refs;
+    for (int p : pages)
+        refs << contentsOf(now.pages.at(p).toObject());
+    if (!(result = readStreams(stamped, password, refs, &content)).ok)
+        return result;
+
+    QJsonObject updates;
+    const QString tagged = QString::fromUtf8(QJsonDocument(settings).toJson(QJsonDocument::Compact));
+    for (int p : pages) {
+        // qpdf appends the mark's "q cm /Fx Do Q" to the page's drawing
+        // (or puts it first, underneath), so it's the last (or first) Do.
+        // Names alone can't tell: qpdf reuses them on every pass.
+        const QHash<QString, QString> has = xobjects(now.objects, now.pages.at(p).toObject().value("object").toString());
+        QStringList added;
+        for (const QString &ref : contentsOf(now.pages.at(p).toObject()))
+            for (const QString &name : drawn(streamData(content.objects, ref)))
+                if (has.contains(name) && resolve(now.objects, has.value(name)).toObject().value("/Subtype").toString() == "/Form")
+                    added << name;
+        if (added.isEmpty())
+            continue;
+        // Over the page, the mark is drawn last; under it, first.
+        const QString ref = has.value(behind ? added.first() : added.last());
+        QJsonObject stream = now.objects.value("obj:" + ref).toObject().value("stream").toObject();
+        QJsonObject dict = stream.value("dict").toObject();
+        dict["/YuzuPDFMark"] = "/" + kind;
+        dict["/YuzuPDFSettings"] = "u:" + tagged;
+        updates["obj:" + ref] = QJsonObject{{"stream", QJsonObject{{"dict", dict}}}};
+    }
+    if (updates.isEmpty())
+        return PdfOps::atomicCopy(stamped, out);
+    return writeQpdf(stamped, out, password, now.header, updates);
 }
 
 QFont markFont(double size, bool bold = false)
@@ -358,11 +518,61 @@ Result split(const QString &in, const QString &folder, const QString &base, int 
 
 // ── Marks ───────────────────────────────────────────────────────────────
 
+Result watermarkInto(const QString &in, const QString &out, const Watermark &mark, const QByteArray &password);
+
+QString pagesText(const QList<int> &pages)
+{
+    return pages.isEmpty() ? QString() : oneBased(pages);
+}
+
+QJsonObject watermarkSettings(const Watermark &mark)
+{
+    return {{"text", mark.text}, {"color", mark.color}, {"opacity", mark.opacity}, {"fontSize", mark.fontSize},
+            {"angle", mark.angle}, {"behind", mark.behind}, {"pages", pagesText(mark.pages)}};
+}
+
+QJsonObject headerFooterSettings(const HeaderFooter &spec)
+{
+    return {{"topLeft", spec.topLeft},         {"topCenter", spec.topCenter},     {"topRight", spec.topRight},
+            {"bottomLeft", spec.bottomLeft},   {"bottomCenter", spec.bottomCenter}, {"bottomRight", spec.bottomRight},
+            {"fontSize", spec.fontSize},       {"color", spec.color},             {"margin", spec.margin},
+            {"startNumber", spec.startNumber}, {"batesPrefix", spec.batesPrefix}, {"batesSuffix", spec.batesSuffix},
+            {"batesStart", spec.batesStart},   {"batesDigits", spec.batesDigits}, {"pages", pagesText(spec.pages)}};
+}
+
+// A low-resolution look at a page, to tell whether a mark shows.
+QImage glance(const QString &path, const QByteArray &password, int page)
+{
+    QString error;
+    auto doc = PdfOps::load(path, password, &error);
+    auto p = doc ? doc->page(page) : nullptr;
+    return p ? p->renderToImage(30, 30) : QImage();
+}
+
 Result watermark(const QString &in, const QString &out, const Watermark &mark, const QByteArray &password)
 {
     if (mark.text.trimmed().isEmpty())
         return Result::failure(QObject::tr("Type the watermark's text."));
-    return stampPages(in, out, password, mark.pages, mark.behind,
+    if (mark.behind) {
+        // Under a page with a solid background, the watermark wouldn't show
+        // at all; say so rather than seem to do nothing.
+        QTemporaryDir dir;
+        const QString trial = dir.filePath("trial.pdf");
+        auto result = watermarkInto(in, trial, mark, password);
+        if (!result.ok)
+            return result;
+        const int first = mark.pages.isEmpty() ? 0 : mark.pages.first();
+        if (glance(in, password, first) == glance(trial, password, first))
+            return Result::failure(QObject::tr("The watermark would be hidden: this page has a solid background that covers anything behind it. Turn off \"Behind the page's content\" to put it on top."),
+                                   "hidden");
+        return PdfOps::atomicCopy(trial, out);
+    }
+    return watermarkInto(in, out, mark, password);
+}
+
+Result watermarkInto(const QString &in, const QString &out, const Watermark &mark, const QByteArray &password)
+{
+    return stampPages(in, out, password, mark.pages, mark.behind, "watermark", watermarkSettings(mark),
                       [&](QPainter &painter, const QSizeF &size, int, int, int) {
                           QFont font = markFont(100, true);
                           const QStringList lines = mark.text.split('\n');
@@ -416,8 +626,8 @@ Result headerFooter(const QString &in, const QString &out, const HeaderFooter &s
     if (std::all_of(cells.begin(), cells.end(), [](const QString &s) { return s.trimmed().isEmpty(); }))
         return Result::failure(QObject::tr("Type the text of the header or footer."));
     const int total = PdfOps::pageCount(in, password);
-    return stampPages(in, out, password, spec.pages, false,
-                      [&](QPainter &painter, const QSizeF &size, int pageIndex, int nth, int) {
+    return stampPages(in, out, password, spec.pages, false, spec.kind == "bates" ? "bates" : "headerFooter",
+                      headerFooterSettings(spec), [&](QPainter &painter, const QSizeF &size, int pageIndex, int nth, int) {
                           const QFont font = markFont(spec.fontSize);
                           const QFontMetricsF metrics(font);
                           painter.setFont(font);
@@ -435,6 +645,195 @@ Result headerFooter(const QString &in, const QString &out, const HeaderFooter &s
                                   painter.drawText(i < 3 ? top : bottom, columns[i % 3] | Qt::AlignVCenter, text);
                           }
                       });
+}
+
+// ── Finding and removing marks ──────────────────────────────────────────
+
+namespace {
+
+// Something that draws: a page, or a form XObject inside it. Each laid-on
+// mark wraps what was there before in a form XObject, so earlier marks end
+// up nested; finding and removing them means looking inside.
+struct Drawer {
+    QString ref;              // the page or the XObject
+    bool page = false;
+    QStringList contents;     // its content streams
+    QHash<QString, QString> xobjects; // name -> reference
+};
+
+QStringList refsIn(const QJsonValue &v)
+{
+    QStringList refs;
+    if (isRef(v))
+        refs << v.toString();
+    for (const QJsonValue &item : v.toArray())
+        if (isRef(item))
+            refs << item.toString();
+    return refs;
+}
+
+QList<Drawer> drawersOf(const QJsonObject &objects, const QString &pageRef)
+{
+    QList<Drawer> out;
+    Drawer page{pageRef, true, refsIn(resolve(objects, pageRef).toObject().value("/Contents")), xobjects(objects, pageRef)};
+    out << page;
+    QSet<QString> seen{pageRef};
+    for (int i = 0; i < out.size() && out.size() < 512; ++i) {
+        for (const QString &ref : std::as_const(out[i].xobjects)) {
+            if (seen.contains(ref))
+                continue;
+            seen.insert(ref);
+            const QJsonObject dict = resolve(objects, ref).toObject();
+            if (dict.value("/Subtype").toString() != "/Form")
+                continue;
+            Drawer form{ref, false, {ref}, {}};
+            const QJsonObject x = resolve(objects, resolve(objects, dict.value("/Resources")).toObject().value("/XObject")).toObject();
+            for (auto it = x.begin(); it != x.end(); ++it)
+                form.xobjects.insert(it.key(), it.value().toString());
+            out << form;
+        }
+    }
+    return out;
+}
+
+QString markKind(const QJsonObject &objects, const QString &ref)
+{
+    return resolve(objects, ref).toObject().value("/YuzuPDFMark").toString().mid(1);
+}
+
+} // namespace
+
+QList<Mark> marks(const QString &path, const QByteArray &password)
+{
+    QpdfDoc doc;
+    if (!readQpdf(path, password, {}, &doc).ok)
+        return {};
+    QHash<QString, Mark> found;
+    QStringList order;
+    for (const QJsonValue &page : std::as_const(doc.pages)) {
+        QSet<QString> kindsHere;
+        for (const Drawer &drawer : drawersOf(doc.objects, page.toObject().value("object").toString())) {
+            for (const QString &ref : drawer.xobjects) {
+                const QString kind = markKind(doc.objects, ref);
+                if (kind.isEmpty() || kindsHere.contains(kind))
+                    continue;
+                kindsHere.insert(kind);
+                if (!found.contains(kind)) {
+                    const QString json = resolve(doc.objects, ref).toObject().value("/YuzuPDFSettings").toString().mid(2);
+                    found.insert(kind, Mark{kind, QJsonDocument::fromJson(json.toUtf8()).object(), 0});
+                    order << kind;
+                }
+                ++found[kind].pages;
+            }
+        }
+    }
+    QList<Mark> list;
+    for (const QString &kind : std::as_const(order))
+        list << found.value(kind);
+    return list;
+}
+
+Result removeMarks(const QString &in, const QString &out, const QByteArray &password, const QString &kind, int *removed)
+{
+    if (removed)
+        *removed = 0;
+    QpdfDoc doc;
+    auto result = readQpdf(in, password, {}, &doc);
+    if (!result.ok)
+        return result;
+
+    // Per page, each drawer that draws a mark of the kind, and the names.
+    struct Target {
+        int page;
+        Drawer drawer;
+        QStringList names;
+    };
+    QList<Target> targets;
+    QStringList refs;
+    for (int p = 0; p < doc.pages.size(); ++p) {
+        for (const Drawer &drawer : drawersOf(doc.objects, doc.pages.at(p).toObject().value("object").toString())) {
+            QStringList names;
+            for (auto it = drawer.xobjects.begin(); it != drawer.xobjects.end(); ++it) {
+                const QString k = markKind(doc.objects, it.value());
+                if (!k.isEmpty() && (kind.isEmpty() || k == kind))
+                    names << it.key();
+            }
+            if (names.isEmpty())
+                continue;
+            targets << Target{p, drawer, names};
+            refs << drawer.contents;
+        }
+    }
+    if (targets.isEmpty())
+        return Result::failure(QObject::tr("There's nothing of that kind to remove."), "nothing");
+    QpdfDoc content;
+    if (!(result = readStreams(in, password, refs, &content)).ok)
+        return result;
+
+    QJsonObject updates;
+    QSet<int> pages;
+    const auto current = [&](const QString &key) {
+        return (updates.contains(key) ? updates : content.objects).value(key).toObject();
+    };
+    for (const Target &t : std::as_const(targets)) {
+        bool changed = false;
+        for (const QString &ref : t.drawer.contents) {
+            const QString key = "obj:" + ref;
+            QJsonObject stream = current(key).value("stream").toObject();
+            QString data = QString::fromLatin1(QByteArray::fromBase64(stream.value("data").toString().toLatin1()));
+            const QString was = data;
+            for (const QString &name : t.names) {
+                // What qpdf wrote: q, a cm, the Do, and Q.
+                const QRegularExpression block("q\\s+(?:[-+.\\deE]+\\s+){6}cm\\s+" + QRegularExpression::escape(name) +
+                                               "\\s+Do\\s+Q\\s*");
+                data.remove(block);
+            }
+            if (data == was)
+                continue;
+            changed = true;
+            QJsonObject dict = stream.value("dict").toObject();
+            dict.remove("/Filter");
+            dict.remove("/DecodeParms");
+            dict.remove("/Length");
+            // A form XObject keeps its resources in its own dictionary.
+            if (!t.drawer.page && dict.value("/Resources").isObject()) {
+                QJsonObject resources = dict.value("/Resources").toObject();
+                if (resources.value("/XObject").isObject()) {
+                    QJsonObject xobj = resources.value("/XObject").toObject();
+                    for (const QString &name : t.names)
+                        xobj.remove(name);
+                    resources["/XObject"] = xobj;
+                    dict["/Resources"] = resources;
+                }
+            }
+            updates[key] = QJsonObject{{"stream", QJsonObject{{"dict", dict},
+                                                             {"data", QString::fromLatin1(data.toLatin1().toBase64())}}}};
+        }
+        if (!changed)
+            continue;
+        pages.insert(t.page);
+        if (!t.drawer.page)
+            continue;
+        // A page's names come out of its own resources, where qpdf put them.
+        QJsonObject pageDict = current("obj:" + t.drawer.ref).contains("value")
+                                   ? current("obj:" + t.drawer.ref).value("value").toObject()
+                                   : resolve(doc.objects, t.drawer.ref).toObject();
+        const QJsonValue res = pageDict.value("/Resources");
+        if (res.isObject() && res.toObject().value("/XObject").isObject()) {
+            QJsonObject resources = res.toObject();
+            QJsonObject xobj = resources.value("/XObject").toObject();
+            for (const QString &name : t.names)
+                xobj.remove(name);
+            resources["/XObject"] = xobj;
+            pageDict["/Resources"] = resources;
+            updates["obj:" + t.drawer.ref] = QJsonObject{{"value", pageDict}};
+        }
+    }
+    if (removed)
+        *removed = int(pages.size());
+    if (updates.isEmpty())
+        return Result::failure(QObject::tr("There's nothing of that kind to remove."), "nothing");
+    return writeQpdf(in, out, password, doc.header, updates);
 }
 
 // ── Security ────────────────────────────────────────────────────────────

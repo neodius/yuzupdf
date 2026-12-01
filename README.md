@@ -144,7 +144,12 @@ Under **Edit** (`E`):
   is.
 
 Marks like watermarks, headers, and Bates numbers are drawn into the pages
-(as Acrobat's are), not added as comments. They, flattening, recognizing
+(as Acrobat's are), not added as comments. YuzuPDF tags each one in the
+file, so opening **Watermark…**, **Header & footer…**, or **Bates…** again
+shows the one on the document with its settings: **Update** replaces it
+(adding one where there's one already replaces it too), and **Remove** takes
+it off, leaving the page exactly as it was. A watermark behind the page's
+content is refused when the page has a solid background that would hide it. They, flattening, recognizing
 text, reducing the size, and protecting rewrite the whole file, so on a
 signed document they're refused: do them before signing.
 
@@ -225,6 +230,8 @@ yuzupdf unprotect in.pdf out.pdf --password-stdin
 yuzupdf compress in.pdf out.pdf --images
 yuzupdf flatten in.pdf out.pdf
 yuzupdf ocr scan.pdf searchable.pdf --lang eng
+yuzupdf marks out.pdf                    # what watermark, header/footer, Bates numbers it has
+yuzupdf unmark out.pdf clean.pdf --kind watermark
 yuzupdf props in.pdf out.pdf --title "Leave request" --author "Doe, Jane"
 yuzupdf text in.pdf --pages 2
 yuzupdf unsign signed.pdf out.pdf --field RequesterSignature   # all signatures without --field

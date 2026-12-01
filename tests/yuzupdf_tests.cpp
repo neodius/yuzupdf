@@ -1077,6 +1077,126 @@ private slots:
         QVERIFY(!PdfTools::headerFooter(rotated, numbered, PdfTools::HeaderFooter(), {}).ok);
     }
 
+    void findsUpdatesAndRemovesMarks()
+    {
+        if (PdfOps::qpdfPath().isEmpty())
+            QSKIP("qpdf is not installed");
+        QTemporaryDir dir;
+        QString error;
+        const QString rotated = dir.filePath("rotated.pdf");
+        QVERIFY(PdfOps::rotatePage(FIXTURE, rotated, 1, 90, {}).ok);
+        QVERIFY(PdfTools::marks(rotated, {}).isEmpty());
+
+        PdfTools::Watermark mark;
+        mark.text = "DRAFT";
+        mark.opacity = 1;
+        mark.color = "#000000";
+        PdfTools::HeaderFooter numbers;
+        numbers.bottomCenter = "Page {page} of {pages}";
+        PdfTools::HeaderFooter bates;
+        bates.kind = "bates";
+        bates.bottomRight = "{bates}";
+        bates.batesPrefix = "ZZ";
+        const QString a = dir.filePath("a.pdf"), b = dir.filePath("b.pdf"), c = dir.filePath("c.pdf");
+        QVERIFY(PdfTools::watermark(rotated, a, mark, {}).ok);
+        QVERIFY(PdfTools::headerFooter(a, b, numbers, {}).ok);
+        QVERIFY(PdfTools::headerFooter(b, c, bates, {}).ok);
+
+        auto found = PdfTools::marks(c, {});
+        QCOMPARE(found.size(), 3);
+        QStringList kinds;
+        for (const auto &m : found)
+            kinds << m.kind;
+        kinds.sort();
+        QCOMPARE(kinds, QStringList({"bates", "headerFooter", "watermark"}));
+        for (const auto &m : found) {
+            QCOMPARE(m.pages, 2);
+            if (m.kind == "watermark")
+                QCOMPARE(m.settings["text"].toString(), QString("DRAFT"));
+            if (m.kind == "headerFooter")
+                QCOMPARE(m.settings["bottomCenter"].toString(), QString("Page {page} of {pages}"));
+        }
+
+        // Taking the header and footer off leaves the others and the page.
+        const QString noNumbers = dir.filePath("no-numbers.pdf");
+        int removed = 0;
+        QVERIFY(PdfTools::removeMarks(c, noNumbers, {}, "headerFooter", &removed).ok);
+        QCOMPARE(removed, 2);
+        auto doc = PdfOps::load(noNumbers, {}, &error);
+        QVERIFY(PdfOps::search(doc.get(), "Page 1 of 2").isEmpty());
+        QCOMPARE(PdfOps::search(doc.get(), "ZZ000001").size(), 1);
+        QVERIFY(doc->page(0)->text(QRectF()).contains("REQUEST FOR LEAVE"));
+        QCOMPARE(fieldNamed(doc.get(), "Name")["kind"].toString(), QString("text"));
+        QCOMPARE(PdfTools::marks(noNumbers, {}).size(), 2);
+
+        // All of them off: the pages look as they did before any mark.
+        const QString clean = dir.filePath("clean.pdf");
+        QVERIFY(PdfTools::removeMarks(c, clean, {}, {}).ok);
+        QVERIFY(PdfTools::marks(clean, {}).isEmpty());
+        for (int p = 0; p < 2; ++p)
+            QCOMPARE(PdfOps::load(clean, {}, &error)->page(p)->renderToImage(40, 40),
+                     PdfOps::load(rotated, {}, &error)->page(p)->renderToImage(40, 40));
+        QCOMPARE(PdfTools::removeMarks(clean, dir.filePath("x.pdf"), {}, "watermark").code, QString("nothing"));
+
+        // Behind a page with a solid background, a watermark can't show.
+        const QString solid = dir.filePath("solid.pdf");
+        QVERIFY(PdfTools::createFromImages(solid, {[&] {
+                                                QImage white(300, 300, QImage::Format_RGB32);
+                                                white.fill(Qt::white);
+                                                white.save(dir.filePath("white.png"));
+                                                return dir.filePath("white.png");
+                                            }()}, "letter").ok);
+        // Pictures sit inside a margin; fill the page edge to edge instead.
+        QVERIFY(PdfTools::createFromImages(solid, {dir.filePath("white.png")}, "fit").ok);
+        mark.behind = true;
+        QCOMPARE(PdfTools::watermark(solid, dir.filePath("hidden.pdf"), mark, {}).code, QString("hidden"));
+        mark.behind = false;
+        QVERIFY(PdfTools::watermark(solid, dir.filePath("shown.pdf"), mark, {}).ok);
+        // Behind on the form, which has no background, shows and is found.
+        mark.behind = true;
+        QVERIFY(PdfTools::watermark(FIXTURE, dir.filePath("under.pdf"), mark, {}).ok);
+        QCOMPARE(PdfTools::marks(dir.filePath("under.pdf"), {}).value(0).kind, QString("watermark"));
+        QVERIFY(PdfTools::removeMarks(dir.filePath("under.pdf"), dir.filePath("under-gone.pdf"), {}, "watermark").ok);
+        QCOMPARE(PdfOps::load(dir.filePath("under-gone.pdf"), {}, &error)->page(0)->renderToImage(40, 40),
+                 PdfOps::load(FIXTURE, {}, &error)->page(0)->renderToImage(40, 40));
+
+        // Password-protected documents too.
+        PdfTools::Protection protection;
+        protection.openPassword = "pw";
+        const QString locked = dir.filePath("locked.pdf"), lockedClean = dir.filePath("locked-clean.pdf");
+        QVERIFY(PdfTools::protect(c, locked, protection, {}).ok);
+        QCOMPARE(PdfTools::marks(locked, "pw").size(), 3);
+        QVERIFY(PdfTools::removeMarks(locked, lockedClean, "pw", "watermark").ok);
+        QCOMPARE(PdfTools::marks(lockedClean, "pw").size(), 2);
+        bool needs = false;
+        QVERIFY(!PdfOps::load(lockedClean, {}, &error, &needs) && needs);
+    }
+
+    void backendReplacesAndRemovesMarks()
+    {
+        if (PdfOps::qpdfPath().isEmpty())
+            QSKIP("qpdf is not installed");
+        FakePicker picker;
+        Backend backend(&picker, new PageRenderer);
+        backend.open(FIXTURE);
+        backend.addHeaderFooter({{"bottomCenter", "Page {page} of {pages}"}});
+        QCOMPARE(backend.search("Page 1 of 2").size(), 1);
+        QCOMPARE(backend.marks().size(), 1);
+        // Applying again replaces the one there instead of stacking.
+        backend.addHeaderFooter({{"bottomCenter", "Sheet {page}"}});
+        QVERIFY(backend.search("Page 1 of 2").isEmpty());
+        QCOMPARE(backend.search("Sheet 1").size(), 1);
+        QCOMPARE(backend.marks().size(), 1);
+        QCOMPARE(backend.marks()[0].toMap()["settings"].toMap()["bottomCenter"].toString(), QString("Sheet {page}"));
+        backend.addWatermark({{"text", "COPY"}});
+        QCOMPARE(backend.marks().size(), 2);
+        backend.removeMarks("headerFooter");
+        QVERIFY(backend.search("Sheet 1").isEmpty());
+        QCOMPARE(backend.marks().size(), 1);
+        backend.undo();
+        QCOMPARE(backend.search("Sheet 1").size(), 1);
+    }
+
     void protectsAndUnprotects()
     {
         if (PdfOps::qpdfPath().isEmpty())

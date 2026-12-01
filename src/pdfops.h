@@ -90,7 +90,8 @@ QJsonArray search(Poppler::Document *doc, const QString &text);
 QString qpdfPath();
 
 // Runs qpdf with args; the password, when there is one, goes in on stdin.
-Result runQpdf(QStringList args, const QByteArray &password);
+// With output, what qpdf prints (its JSON, say) is kept there.
+Result runQpdf(QStringList args, const QByteArray &password, QByteArray *output = nullptr);
 
 // The number of pages, or -1 when the file can't be read.
 int pageCount(const QString &path, const QByteArray &password);

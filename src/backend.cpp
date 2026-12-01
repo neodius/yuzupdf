@@ -1233,7 +1233,57 @@ void Backend::addWatermark(const QVariantMap &params)
         return;
     }
     const QByteArray password = m_password;
-    applyFile([&](const QString &in, const QString &out) { return PdfTools::watermark(in, out, mark, password); });
+    const bool replacing = hasMark("watermark");
+    if (applyFile([&](const QString &in, const QString &out) {
+            return replaceMark(in, out, password, replacing ? "watermark" : QString(),
+                               [&](const QString &from, const QString &to) { return PdfTools::watermark(from, to, mark, password); });
+        }) && replacing)
+        emit notice(tr("Watermark updated."));
+}
+
+bool Backend::hasMark(const QString &kind) const
+{
+    for (const QVariant &m : marks())
+        if (m.toMap().value("kind").toString() == kind)
+            return true;
+    return false;
+}
+
+// Takes the old mark of a kind off (when there is one) before adding the
+// new one, in one step, so Back undoes both.
+PdfOps::Result Backend::replaceMark(const QString &in, const QString &out, const QByteArray &password, const QString &kind,
+                                    const std::function<PdfOps::Result(const QString &, const QString &)> &add)
+{
+    if (kind.isEmpty())
+        return add(in, out);
+    QTemporaryDir dir;
+    const QString cleared = dir.filePath("cleared.pdf");
+    const auto removed = PdfTools::removeMarks(in, cleared, password, kind);
+    if (!removed.ok)
+        return removed;
+    return add(cleared, out);
+}
+
+QVariantList Backend::marks() const
+{
+    QVariantList list;
+    if (!m_doc || dynamicXfa() || m_index < 0)
+        return list;
+    for (const auto &m : PdfTools::marks(m_versions.value(m_index), m_password))
+        list << QVariantMap{{"kind", m.kind}, {"settings", m.settings.toVariantMap()}, {"pages", m.pages}};
+    return list;
+}
+
+void Backend::removeMarks(const QString &kind)
+{
+    if (refuseRewrite(tr("Removing it")))
+        return;
+    const QByteArray password = m_password;
+    int removed = 0;
+    if (applyFile([&](const QString &in, const QString &out) { return PdfTools::removeMarks(in, out, password, kind, &removed); }))
+        emit notice(kind == "watermark"  ? tr("Watermark removed from %n page(s).", nullptr, removed)
+                    : kind == "bates"    ? tr("Bates numbers removed from %n page(s).", nullptr, removed)
+                                         : tr("Header and footer removed from %n page(s).", nullptr, removed));
 }
 
 static PdfTools::HeaderFooter headerFooterFrom(const QVariantMap &params)
@@ -1269,6 +1319,7 @@ void Backend::addHeaderFooter(const QVariantMap &params)
         return;
     PdfTools::HeaderFooter spec = headerFooterFrom(params);
     spec.fileName = QFileInfo(m_originalPath).fileName();
+    spec.kind = params.value("kind").toString() == "bates" ? "bates" : "headerFooter";
     QString error;
     const QString pages = params.value("pages").toString();
     spec.pages = pages.trimmed().isEmpty() ? QList<int>() : PdfTools::parsePages(pages, pageCount(), &error);
@@ -1277,7 +1328,12 @@ void Backend::addHeaderFooter(const QVariantMap &params)
         return;
     }
     const QByteArray password = m_password;
-    applyFile([&](const QString &in, const QString &out) { return PdfTools::headerFooter(in, out, spec, password); });
+    const bool replacing = hasMark(spec.kind);
+    if (applyFile([&](const QString &in, const QString &out) {
+            return replaceMark(in, out, password, replacing ? spec.kind : QString(),
+                               [&](const QString &from, const QString &to) { return PdfTools::headerFooter(from, to, spec, password); });
+        }) && replacing)
+        emit notice(spec.kind == "bates" ? tr("Bates numbers updated.") : tr("Header and footer updated."));
 }
 
 void Backend::flatten()

@@ -9,9 +9,12 @@ import QtQuick.Layouts
 AppDialog {
     id: dialog
     width: Math.min(620, parent.width - 32)
-    title: bates ? qsTr("Bates numbering") : qsTr("Header & footer")
-    standardButtons: Dialog.Ok | Dialog.Cancel
+    title: bates ? (existing ? qsTr("Edit Bates numbering") : qsTr("Add Bates numbering"))
+                 : (existing ? qsTr("Edit header & footer") : qsTr("Add header & footer"))
     property bool bates: false
+    readonly property string kind: bates ? "bates" : "headerFooter"
+    // The one on the document already, to update or remove.
+    property var existing: null
 
     Settings {
         id: settings
@@ -36,17 +39,19 @@ AppDialog {
     readonly property var slotNames: ["topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight"]
     property var values: ({})
 
-    onOpened: {
+    onAboutToShow: {
+        existing = backend.marks().find(m => m.kind === dialog.kind) || null
+        const e = existing ? existing.settings : null
         const v = {}
-        for (const n of slotNames) v[n] = bates ? "" : settings[n]
-        if (bates) v.bottomRight = "{bates}"
+        for (const n of slotNames) v[n] = e ? (e[n] || "") : bates ? "" : settings[n]
+        if (bates && !e) v.bottomRight = "{bates}"
         values = v
-        size.value = settings.fontSize
-        prefix.text = settings.batesPrefix
-        start.value = settings.batesStart
-        digits.value = settings.batesDigits
-        startNumber.value = 1
-        pages.text = ""
+        size.value = e ? e.fontSize : settings.fontSize
+        prefix.text = e ? e.batesPrefix : settings.batesPrefix
+        start.value = e ? e.batesStart : settings.batesStart
+        digits.value = e ? e.batesDigits : settings.batesDigits
+        startNumber.value = e ? e.startNumber : 1
+        pages.text = e ? e.pages || "" : ""
     }
 
     function params() {
@@ -57,6 +62,8 @@ AppDialog {
         p.batesStart = start.value
         p.batesDigits = digits.value
         p.pages = pages.text
+        p.kind = kind
+        if (existing) { p.color = existing.settings.color; p.margin = existing.settings.margin }
         return p
     }
 
@@ -66,7 +73,10 @@ AppDialog {
         settings.batesPrefix = prefix.text
         settings.batesStart = start.value
         settings.batesDigits = digits.value
-        backend.addHeaderFooter(params())
+        // Emptying every box of an existing one removes it, as you'd expect.
+        const empty = slotNames.every(n => (values[n] || "").trim().length === 0)
+        if (empty && existing) backend.removeMarks(kind)
+        else backend.addHeaderFooter(params())
     }
 
     component Slot: TextField {
@@ -119,5 +129,27 @@ AppDialog {
             Label { text: qsTr("Pages") }
             TextField { id: pages; Layout.columnSpan: 3; Layout.fillWidth: true; placeholderText: qsTr("All, or like 2-z") }
         }
+        Label {
+            visible: dialog.existing !== null
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: "#7a7a82"
+            font.pixelSize: 12
+            text: dialog.existing ? (dialog.bates ? qsTr("This document has Bates numbers on %n page(s). Update replaces them; Remove takes them off.", "", dialog.existing.pages)
+                                                  : qsTr("This document has a header and footer on %n page(s). Update replaces them; Remove takes them off; emptying every box and pressing Update does too.", "", dialog.existing.pages))
+                                  : ""
+        }
+    }
+
+    footer: DialogButtonBox {
+        Button {
+            visible: dialog.existing !== null
+            text: qsTr("Remove")
+            flat: true
+            DialogButtonBox.buttonRole: DialogButtonBox.ResetRole
+            onClicked: { dialog.close(); backend.removeMarks(dialog.kind) }
+        }
+        Button { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        Button { text: dialog.existing ? qsTr("Update") : qsTr("Add"); highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
     }
 }
