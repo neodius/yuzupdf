@@ -652,15 +652,15 @@ Result prepareReshape(Poppler::Document *doc, int pageIndex, int index, const QR
     Poppler::Annotation *a = list[index].get();
     if (a->subType() == Poppler::Annotation::AHighlight)
         return Result::failure(QObject::tr("A highlight stays with its text."));
-    // Annotations from elsewhere may share a name, or have none.
-    QString unique = a->uniqueName();
+    // Annotations from elsewhere may share a name, or have none; those are
+    // named first with AnnotEdit::nameUnnamed. Not here: an existing text
+    // box renamed through poppler-qt crashes Poppler 26.10 when it's saved.
+    const QString unique = a->uniqueName();
     int same = 0;
     for (const auto &other : list)
         same += !unique.isEmpty() && other->uniqueName() == unique;
-    if (unique.isEmpty() || same > 1) {
-        nameNew(*a);
-        unique = a->uniqueName();
-    }
+    if (unique.isEmpty() || same > 1)
+        return Result::failure(QObject::tr("That annotation has no name of its own to find it by."));
     *name = unique;
 
     const QRectF f = from.normalized();

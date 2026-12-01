@@ -2,6 +2,7 @@
 
 #include <QFile>
 #include <QObject>
+#include <QUuid>
 #include <cmath>
 
 #pragma push_macro("slots")
@@ -93,6 +94,20 @@ Annot *findAnnot(Page *page, const QString &name)
     return nullptr;
 }
 
+// Poppler 26.10 subsets the fonts of every changed text box when it saves,
+// and writes the result into its appearance through a pointer into a copy
+// it has already dropped (AnnotFreeText::subsetFonts) -- a crash when that
+// appearance is still the one read from the file, which nothing else holds.
+// Handing the box its own appearance back keeps it held while it saves.
+void holdTextBoxAppearance(Annot *annot)
+{
+    if (annot->getType() != Annot::typeFreeText)
+        return;
+    Object appearance = annot->getAppearance();
+    if (appearance.isStream())
+        annot->setNewAppearance(std::move(appearance));
+}
+
 double number(const Object &o, double fallback = 0)
 {
     return o.isNum() ? o.getNum() : fallback;
@@ -123,6 +138,45 @@ QHash<QString, Extra> extras(const QString &path, const QByteArray &password, in
         out.insert(nameOf(annot.get()), Extra{number(dict.dictLookup("YuzuPDFRotate")), frame.toShown(pdf.normalized())});
     }
     return out;
+}
+
+PdfOps::Result nameUnnamed(const QString &in, const QString &out, const QByteArray &password, int pageIndex, bool *changed)
+{
+    *changed = false;
+    auto doc = openCore(in, password);
+    if (!doc || pageIndex < 0 || pageIndex >= doc->getNumPages())
+        return PdfOps::Result::failure(QObject::tr("The document couldn't be opened to move that."));
+    Page *page = doc->getPage(pageIndex + 1);
+    Annots *annots = page ? page->getAnnots() : nullptr;
+    if (!annots)
+        return {};
+    // Popups ride along with their parent; form fields and links aren't
+    // moved here, but their names still count as taken.
+    const auto movable = [](const Annot *a) {
+        const auto type = a->getType();
+        return type != Annot::typePopup && type != Annot::typeWidget && type != Annot::typeLink;
+    };
+    QHash<QString, int> uses;
+    for (const auto &annot : annots->getAnnots())
+        if (annot->getType() != Annot::typePopup)
+            ++uses[nameOf(annot.get())];
+    for (const auto &annot : annots->getAnnots()) {
+        const QString name = nameOf(annot.get());
+        if (!movable(annot.get()) || (!name.isEmpty() && uses.value(name) == 1))
+            continue;
+        const QString unique = "yuzupdf-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        GooString goo(unique.toStdString());
+        annot->setName(&goo);
+        holdTextBoxAppearance(annot.get());
+        --uses[name];
+        uses[unique] = 1;
+        *changed = true;
+    }
+    if (!*changed)
+        return {};
+    if (doc->saveAs(QFile::encodeName(out).toStdString(), writeForceIncremental) != 0)
+        return PdfOps::Result::failure(QObject::tr("The document couldn't be written."));
+    return {};
 }
 
 PdfOps::Result place(const QString &in, const QString &out, const QByteArray &password, int pageIndex,

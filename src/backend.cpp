@@ -733,16 +733,33 @@ void Backend::transformAnnotation(int page, int index, const QRectF &box, double
         emit errorOccurred(tr("That annotation is gone."));
         return;
     }
+    // Annotations without a name of their own get one first, through
+    // Poppler's core API, and the move starts from that copy.
+    const QString named = m_work->filePath("named.pdf");
+    bool renamed = false;
+    auto result = AnnotEdit::nameUnnamed(m_versions.value(m_index), named, m_password, page, &renamed);
+    std::unique_ptr<Poppler::Document> namedDoc;
+    if (result.ok && renamed) {
+        QString error;
+        namedDoc = PdfOps::load(named, m_password, &error);
+        if (!namedDoc)
+            result = PdfOps::Result::failure(error);
+    }
+    Poppler::Document *doc = namedDoc ? namedDoc.get() : m_doc.get();
     QString name;
-    auto result = PdfOps::prepareReshape(m_doc.get(), page, index, from, box.normalized(), &name);
+    if (result.ok)
+        result = PdfOps::prepareReshape(doc, page, index, from, box.normalized(), &name);
     if (!result.ok) {
+        QFile::remove(named);
         emit errorOccurred(result.error);
         reload();
         return;
     }
     warnIfSigned();
     const QString staged = m_work->filePath("reshape.pdf");
-    result = PdfOps::saveWithChanges(m_doc.get(), staged);
+    result = PdfOps::saveWithChanges(doc, staged);
+    namedDoc.reset();
+    QFile::remove(named);
     const QString out = nextVersionPath();
     if (result.ok)
         result = AnnotEdit::place(staged, out, m_password, page, name, box.normalized(), std::fmod(rotation, 360.0));

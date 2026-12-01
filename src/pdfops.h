@@ -75,8 +75,9 @@ Result addImageStamp(Poppler::Document *doc, int page, const QRectF &rect, const
 Result addShape(Poppler::Document *doc, int page, const QString &kind, const QPointF &from, const QPointF &to,
                 const QString &color, double width = 2);
 Result removeAnnotation(Poppler::Document *doc, int page, int index);
-// Readies annotation `index` for AnnotEdit::place: gives it a unique name
-// (returned in *name) and, for drawings and lines, moves their points from
+// Readies annotation `index` for AnnotEdit::place: returns its unique name
+// in *name (run AnnotEdit::nameUnnamed first for annotations from elsewhere,
+// which may have none) and, for drawings and lines, moves their points from
 // the box `from` to the box `to` (both unrotated, normalized). Kept in
 // memory until saved.
 Result prepareReshape(Poppler::Document *doc, int page, int index, const QRectF &from, const QRectF &to, QString *name);

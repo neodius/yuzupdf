@@ -9,6 +9,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <poppler-qt6.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 #include "backend.h"
 #include "filepicker.h"
@@ -1288,6 +1291,72 @@ private slots:
         QString name;
         QVERIFY(!PdfOps::prepareReshape(doc.get(), 1, 0, QRectF(0, 0, 1, 1), QRectF(0, 0, 1, 1), &name).ok);
         QVERIFY(!AnnotEdit::place(placed, dir.filePath("x.pdf"), {}, 0, "no-such-name", QRectF(0.1, 0.1, 0.1, 0.1), 0).ok);
+    }
+
+    // A text box saved by an earlier YuzuPDF (no name, Poppler's own font)
+    // and opened again: moving it named it through poppler-qt, and saving
+    // that made Poppler 26.10 crash subsetting the box's font.
+    void movesTextBoxFromEarlierSave()
+    {
+        QTemporaryDir dir;
+        QString error;
+        auto doc = PdfOps::load(FIXTURE, {}, &error);
+        {
+            auto page = doc->page(0);
+            auto box = std::make_unique<Poppler::TextAnnotation>(Poppler::TextAnnotation::InPlace);
+            box->setBoundary(QRectF(0.1, 0.7, 0.3, 0.04));
+            box->setContents("11/29/2026");
+            box->setTextFont(QFont("Helvetica", 12));
+            box->setTextColor(Qt::black);
+            page->addAnnotation(box.get());
+        }
+        const QString earlier = dir.filePath("earlier.pdf");
+        QVERIFY(PdfOps::saveWithChanges(doc.get(), earlier).ok);
+        doc.reset();
+
+#ifdef __GLIBC__
+        // The crash read memory already freed, so it only came some of the
+        // time; scribbling over freed memory makes it come every time.
+        mallopt(M_PERTURB, 0xa5);
+        const auto unperturb = qScopeGuard([] { mallopt(M_PERTURB, 0); });
+#endif
+        FakePicker picker;
+        Backend backend(&picker, new PageRenderer);
+        backend.open(earlier);
+        QVariantMap box = backend.annotations(0).last().toMap();
+        QVERIFY(box["textBox"].toBool());
+        QVERIFY(box["name"].toString().isEmpty());
+        QSignalSpy errors(&backend, &Backend::errorOccurred);
+        const QRectF to(0.1, 0.6, 0.3, 0.04);
+        backend.transformAnnotation(0, box["index"].toInt(), to, 30);
+        QCOMPARE(errors.count(), 0);
+        box = backend.annotations(0).last().toMap();
+        QVERIFY(!box["name"].toString().isEmpty());
+        QCOMPARE(box["contents"].toString(), QString("11/29/2026"));
+        QCOMPARE(qRound(box["rotation"].toDouble()), 30);
+        QVERIFY(std::abs(box["box"].toMap()["y"].toDouble() - to.y()) < 0.002);
+        const QString moved = backend.currentVersionPath();
+        QVERIFY(inkAt(moved, to.adjusted(-0.03, -0.03, 0.03, 0.03)) > 0.002);
+        QVERIFY(inkAt(moved, QRectF(0.1, 0.7, 0.3, 0.04)) < 0.002);
+
+        // Named now, so moving it again finds it by that name.
+        const QString name = box["name"].toString();
+        backend.transformAnnotation(0, box["index"].toInt(), to.translated(0, -0.1), 0);
+        QCOMPARE(errors.count(), 0);
+        box = backend.annotations(0).last().toMap();
+        QCOMPARE(box["name"].toString(), name);
+        QCOMPARE(qRound(box["rotation"].toDouble()), 0);
+
+        // The saved copy carries it too.
+        const QString out = dir.filePath("out.pdf");
+        picker.next = out;
+        backend.saveAs();
+        doc = PdfOps::load(out, {}, &error);
+        QVERIFY(doc);
+        bool kept = false;
+        for (const auto &v : PdfOps::annotations(doc.get(), 0))
+            kept |= v.toObject()["name"].toString() == name && v.toObject()["contents"].toString() == "11/29/2026";
+        QVERIFY(kept);
     }
 
     void backendMovesObjects()

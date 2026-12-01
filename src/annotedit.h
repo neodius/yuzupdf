@@ -24,6 +24,13 @@ struct Extra {
 // By the annotations' unique names (/NM), on one page (zero-based).
 QHash<QString, Extra> extras(const QString &path, const QByteArray &password, int page);
 
+// Gives every annotation on `page` that could be moved a unique name
+// (/NM) if it has none or shares one, writing `out` only if anything
+// changed (`*changed`). Done through Poppler's core API, which can keep a
+// renamed text box's appearance held while it saves: without that, Poppler
+// 26.10 crashes subsetting the box's font (see holdTextBoxAppearance).
+PdfOps::Result nameUnnamed(const QString &in, const QString &out, const QByteArray &password, int page, bool *changed);
+
 // Gives the annotation named `name` on `page` the unrotated box (normalized
 // to the page as shown) and rotation (degrees clockwise), redrawing it.
 // Pictures (stamps) keep their image, stretched to the box.
